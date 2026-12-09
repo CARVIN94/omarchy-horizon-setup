@@ -250,7 +250,11 @@ echo "$err" | grep -q 'bash /tmp/gt-install.sh' && ok "提示给出执行与 sud
 echo "$err" | grep -q '需要一次 sudo' && ok "提示明说需要 sudo" || bad "提示没说需要 sudo" "$err"
 echo "$err" | grep -q "$ROOT/setup.sh" && ok "提示用实际 setup.sh 路径" || bad "提示未用实际 setup.sh 路径" "$err"
 echo "$err" | grep -q 'gtranslate-install-block | bash' && bad "提示仍是管道形式（旧文案）" || ok "提示不是管道形式"
-echo "$err" | grep -q '/home/' && bad "提示写死了用户主目录" || ok "提示未写死用户主目录"
+# 「不写死用户主目录」要按**相对路径**判：提示里出现 $ROOT 是对的（那正是
+# 实际安装位置），而装到 ~/.config 下时 $ROOT 本身就含 /home/。所以拿掉
+# 正确的那一段再看还剩不剩硬编码的路径。
+rest=${err//$ROOT\/setup.sh/}
+echo "$rest" | grep -qE '/home/[^ ]*/setup\.sh' && bad "提示写死了用户主目录" || ok "提示未写死用户主目录"
 eq "未安装时不调用 systemctl" "$(wc -l < "$GT_ACTIONS")" "0"
 echo "$err" | grep -qi 'pkexec' && bad "回落到 pkexec（不该）" || ok "未回落 pkexec"
 

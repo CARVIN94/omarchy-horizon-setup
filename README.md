@@ -737,6 +737,11 @@ bash tests/desktop_test.sh      # 桌面海洋配置层（缺省、幂等、白�
 `omasnap_zh_test.sh` 也不编译（真编译靠人跑一次），只验证词法的拼接与
 fail-closed、以及状态四态。
 
+**测试要在两个位置都跑一遍**：仓库目录和装好的 `~/.config/omarchy/plugins/horizon.setup`。
+装到 `$HOME` 下才会暴露一类断言错误——拿 `grep -q '/home/'` 判「提示有没有写死
+用户主目录」，可插件本来就装在 `/home/...` 下，正确实现反而被判失败。真发生过
+（`gtranslate_test.sh`）。判据要按**相对**语义写：先拿掉正确的那段路径再看剩余。
+
 改 `Panel.qml` 等 QML 后 quickshell 会自动重载本地插件；若没生效：
 
 ```bash
