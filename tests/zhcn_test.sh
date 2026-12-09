@@ -167,6 +167,30 @@ eq "自带映射表结构完整" "${bad_maps:-<none>}" "<none>"
 eq "映射表无写死的用户主目录" \
   "$(grep -l '/home/' "$ROOT"/lib/zh-maps/*.json | wc -l | tr -d ' ')" "0"
 
+# keystroke 的菜单行取自 omarchy-menu.jsonc 英文原文，本地化必须靠读
+# default/i18n/<code>/menu.json 按 id 覆盖。上游 stock 菜单有
+# MenuModel.applyTranslations，但 keystroke vendored 的 MenuModel.js 是
+# 4.0.2 逐字节副本、没有它（头注释 Do not edit），所以汉化层自己实现了
+# 一份 —— 这条断言守住它别在改词表时被弄丢（真发生过：重建条目时误删，
+# 菜单整片退回英文，而状态仍报 applied）。
+menu_entry=$(jq -r '.replacements[] | select(.file == "providers/OmarchyMenu.qml")
+                        | select(.replace | contains("applyMenuTranslations"))
+                        | .file' "$ROOT/lib/zh-maps/keystroke-ui.json" | head -1)
+eq "keystroke 菜单翻译入口在词表里" "$menu_entry" "providers/OmarchyMenu.qml"
+# find 必须是**上游原文**（不能已经含译文注释），否则条目只能在「已汉化」
+# 的目录上命中，从干净仓库应用时静默跳过。
+bad_find=$(jq -r '.replacements[] | select(.file == "providers/OmarchyMenu.qml")
+                          | select(.replace | contains("applyMenuTranslations"))
+                          | select(.find | contains("applyMenuTranslations"))
+                          | .file' "$ROOT/lib/zh-maps/keystroke-ui.json")
+eq "菜单翻译条目的 find 是上游原文" "${bad_find:-<none>}" "<none>"
+# 译文行必须保留英文原文供搜索：label 换成中文后，"sysshut" 这类跨词缩写
+# 只能靠 searchTerms 拼出的英文路径命中。
+search_terms=$(jq -r '.replacements[] | select(.replace | contains("applyMenuTranslations"))
+                           | select(.replace | contains("searchTerms"))
+                           | .file' "$ROOT/lib/zh-maps/keystroke-ui.json" | head -1)
+eq "菜单翻译保留英文搜索词" "$search_terms" "providers/OmarchyMenu.qml"
+
 echo
 echo "zhcn_test: $PASS ok, $FAIL failed"
 [ "$FAIL" -eq 0 ]

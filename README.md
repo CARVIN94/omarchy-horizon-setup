@@ -480,6 +480,18 @@ ufw 的删除匹配有两档行为（源码 + 真机 dry-run 双向确认）：
 > 升级第三方插件时若转 `mismatch`，说明上游改了词表覆盖的文案字面量——照
 > `lib/apply-zh.py check` 的 `mismatch-detail` 逐条更新（见下面的升级流程）。
 >
+> **keystroke 的菜单行是特例**：那些行（System / Update / Setup…）不是 keystroke
+> 自己的文案，而是从 `omarchy-menu.jsonc` 读来的英文原文。上游 stock 菜单在
+> `MenuModel.applyTranslations` 里按 `default/i18n/<code>/menu.json` 覆盖
+> label/title/description，但 keystroke vendored 的 `MenuModel.js` 是 4.0.2
+> 逐字节副本、没有那个函数（文件头明写 `Do not edit`）。所以汉化层在
+> `providers/OmarchyMenu.qml` 里自己实现了一份，插在 `mergeMenuSources` 之前，
+> 只覆盖**默认项**（用户自己的 `extensions/omarchy-menu.jsonc` 不译）。
+>
+> 译过的行把英文原文存进 `searchTerms`：label 换成中文后 `sysshut`
+> （System › Shutdown 的首字母串）就断了，只能靠英文路径兜住。`searchTerms`
+> 只喂搜索、不进 `resolveRoute`，所以英文不会变成可路由的命令名。
+>
 > **词表条目必须带够上下文**：两条不同的英文若给出同一句译文，应用器按
 > `replace` 计数会判成「已应用 x2」而整体失配。真发生过（`title: "Activity"`
 > 与 `title: "Activity Monitor"`）。解法是把上一行（如 `id: detachedWindow`）
