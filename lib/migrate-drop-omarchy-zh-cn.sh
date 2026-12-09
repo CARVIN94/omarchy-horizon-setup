@@ -17,7 +17,7 @@
 #   ⑥ ~/.local/bin/ 的 omarchy-zh-sync / omarchy-update-zh /
 #      omarchy-menu-keybindings-zh
 #   ⑦ ~/.config/omarchy/hooks/post-update.d/omarchy-zh-post-update（每次更新报 critical）
-#   ⑧ ~/.local/state/omarchy-zh/
+#   ⑧ ~/.local/state/omarchy-zh-cn/（早期误写为 omarchy-zh，两个名字都认）
 #
 # 注意：本插件自己的「插件汉化」Tab 仍在（映射表组 + Omasnap），但它的资产随
 # 插件分发在 lib/zh-maps/ + lib/apply-zh.py，与这里删掉的 omarchy-zh-cn 是两回事。
@@ -69,7 +69,8 @@ BINDINGS=$CONFIG_ROOT/hypr/bindings.lua
 HOOK_DIR=$CONFIG_ROOT/omarchy/hooks/post-update.d
 HOOK=$HOOK_DIR/omarchy-zh-post-update
 ZH_DATA=$DATA_ROOT/omarchy-zh-cn
-ZH_STATE=$STATE_ROOT/omarchy-zh
+ZH_STATE=$STATE_ROOT/omarchy-zh-cn
+ZH_STATE_LEGACY=$STATE_ROOT/omarchy-zh
 # 只删这三个名字，别的一律不碰（目录里还有 horizon.setup 自己的东西）。
 ZH_SCRIPTS="omarchy-zh-sync omarchy-update-zh omarchy-menu-keybindings-zh"
 
@@ -398,13 +399,20 @@ migrate_post_update_hook() {
   remove_path "$HOOK" "$HOOK_DIR" ""
 }
 
-# ---- ⑧ ~/.local/state/omarchy-zh/ ------------------------------------------
+# ---- ⑧ ~/.local/state/omarchy-zh-cn/ ---------------------------------------
+# 目录名是 -zh-cn（上游 install.sh:22 / uninstall.sh:5 都这么写）。早期这里
+# 写成了 omarchy-zh，于是真机上这个目录一直没被清掉——dry-run 打印「跳过：
+# 没有 …/omarchy-zh」，而现场就在隔壁的 -zh-cn 里。两个名字都认，先清的优先。
 migrate_zh_state() {
-  if [ ! -d "$ZH_STATE" ] && [ ! -L "$ZH_STATE" ]; then
-    note "跳过：没有 $ZH_STATE"
-    return 0
-  fi
-  remove_path "$ZH_STATE" "$STATE_ROOT" ""
+  local d found=0
+  for d in "$ZH_STATE" "$ZH_STATE_LEGACY"; do
+    if [ ! -d "$d" ] && [ ! -L "$d" ]; then
+      continue
+    fi
+    found=1
+    remove_path "$d" "$STATE_ROOT" ""
+  done
+  [ "$found" -eq 1 ] || note "跳过：没有 $ZH_STATE 或 $ZH_STATE_LEGACY"
 }
 
 migrate_shell_json

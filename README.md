@@ -83,9 +83,9 @@ omarchy-restart-shell
 装好后打开 **菜单 → 设置 → Horizon Setup**；点开即是面板。
 
 > **从 1.3.x 升级的老用户**：1.4.0 不再依赖 omarchy-zh-cn（第三方汉化项目），
-> 而 Omarchy 0.4.5 自带多语言。升级后跑一次迁移脚本，把旧项目写进用户态的东西
+> 而 Omarchy 4.5.0 起自带多语言。升级后跑一次迁移脚本，把旧项目写进用户态的东西
 > 一次清干净 —— bar 挂件切回 `omarchy.*`、删 `carvin.*` 插件目录、把旧中文菜单
-> 副本**精简**成只留你自己加的条目（`setup.horizon` 面板入口等，其余交给 0.4.5
+> 副本**精简**成只留你自己加的条目（`setup.horizon` 面板入口等，其余交给 Omarchy 原生中文菜单
 > 原生中文菜单）、删 `bindings.lua` 里的 zh 块（SUPER+K 恢复原生）、删三个
 > `omarchy-zh-*` 脚本与 post-update hook、删它的 state 目录。脚本**幂等**，
 > 跑几次都一样，无事可做时只打印「已是干净状态」：
@@ -409,7 +409,7 @@ ufw 的删除匹配有两档行为（源码 + 真机 dry-run 双向确认）：
 > （`tiling.lua:22-24`），抢过来会换掉一个常用窗口动作，故改选空闲的
 > `Super+Shift+X`——它接管了 Omarchy 预装的 `Super+Shift+X`（打开 x.com），
 > `Super+Shift+Alt+X`（发帖）不受影响。落地就是 [Omasnap](#截图omasnap) 的
-> 标注/滚动拼接/OCR：**Omarchy 0.4.5 默认就装 omasnap，`omarchy-capture-screenshot`
+> 标注/滚动拼接/OCR：**Omarchy 4.5.0 起默认就装 omasnap，`omarchy-capture-screenshot`
 > 现在本身就是 `exec omasnap`**（`bin/omarchy-capture-screenshot:27`）——旧那套
 > grim/slurp/tensaku 已被 `migrations/1788129995.sh` 取代。所以这个键不会
 > 出现「按了没反应」。
@@ -470,14 +470,22 @@ ufw 的删除匹配有两档行为（源码 + 真机 dry-run 双向确认）：
 | **映射表组** | `evindor.keystroke`、`stappmus.activity-monitor` | 改插件源码里的显示文案字面量 |
 | **Omasnap** | `omacom/omasnap` | 改 C++ 源码 + 重新编译 |
 
-> **为什么还要自己汉化第三方插件**：Omarchy 0.4.5 的 i18n 只覆盖**第一方 shell**
+> **为什么还要自己汉化第三方插件**：Omarchy 的 i18n 只覆盖**第一方 shell**
 > （`/usr/share/omarchy/default/i18n/<code>/{shell,menu,keybindings,cli}.json`）。
 > 第三方插件不在其列：`evindor.keystroke` 与 `stappmus.activity-monitor` 上游
-> 零 i18n 设施（无 `.ts/.qm`、无 `tr()`），中文只能改源码。本插件自带映射表，
-> **fail-closed**——任何一条失配就整体拒绝，绝不半应用；上游更新把英文带回来，
-> 重新点一次即可。
+> 零 i18n 设施（无 `.ts/.qm`、无 `tr()`、也不引 `Commons.Translations`），中文只能
+> 改源码。本插件自带映射表，**fail-closed**——任何一条失配就整体拒绝，绝不半应用；
+> 上游更新把英文带回来，重新点一次即可。
+>
+> 升级第三方插件时若转 `mismatch`，说明上游改了词表覆盖的文案字面量——照
+> `lib/apply-zh.py check` 的 `mismatch-detail` 逐条更新（见下面的升级流程）。
+>
+> **词表条目必须带够上下文**：两条不同的英文若给出同一句译文，应用器按
+> `replace` 计数会判成「已应用 x2」而整体失配。真发生过（`title: "Activity"`
+> 与 `title: "Activity Monitor"`）。解法是把上一行（如 `id: detachedWindow`）
+> 一起写进 `find`/`replace`。
 
-Omarchy 自身的界面语言不用本插件管：**菜单 → 设置 → 语言**（详见
+Omarchy 自身的界面语言不用本插件管：**菜单 → 设置 → 区域 → 语言**（详见
 [下面那节](#omarchy-界面中文已自带无需装)）。
 
 ### 映射表组（keystroke / activity-monitor）
@@ -512,28 +520,56 @@ $P zhcn-apply keystroke
 `lib/apply-zh.py check` 的 `mismatch-detail` 逐条更新映射表（`find` 必须写成
 **上游原文 → 译文**的一步到位形式，不能依赖前序表产出）。
 
+改完先用**上游原文的临时副本**验一遍再落盘，别拿真插件目录试错：
+
+```bash
+git -C ~/.config/omarchy/plugins/stappmus.activity-monitor archive v2.2.0 \
+  | tar -x -C /tmp/am-check
+jq '.root = "/tmp/am-check"' lib/zh-maps/stappmus.activity-monitor.json > /tmp/m.json
+python3 lib/apply-zh.py check /tmp/m.json     # 期望 state=clean mismatch=0
+```
+
+`mismatch` 归零后再 `zhcn-apply`。若插件目录已经被半应用（apply 中途因新条目
+与旧条目撞车而失配），先 `git checkout -- <改动文件>` 回到上游原文再重来——
+**不要**在混合状态上继续 apply。
+
 ### Omasnap 界面汉化（需编译）
 
 给 [Omasnap](#截图omasnap) 截图器换中文界面。**改源码 + 重新编译**，约 1 分钟，
 不要 root，也不碰系统配置。
 
-> **为什么不能像普通插件那样改文案文件**：Omasnap 上游没有任何 i18n 设施 ——
-> 0 处 `tr()`、无 `.ts/.qm` 文件，383 条 UI 文案全是硬编码的 C++ 字符串字面量。
+> **为什么不能像普通插件那样改文案文件**：Omasnap 上游没有 Qt i18n ——
+> 0 处 `tr()`、无 `.ts/.qm` 文件，UI 文案全是硬编码的 C++ 字符串字面量。
 > 所以汉化只能是**改源码 + 重新编译**。
+>
+> 唯一的例外是**保存通知**那 4 条（`capture.screenshotSaved` 等）：1.26 起
+> 上游自己调 `omarchy-i18n` 查 Omarchy 的目录，随系统语言自动出中文。词表里
+> 保留它们只是为了兼容更早的 pin，**不是**这两条中文的来源。
 
-这一层做的事：下载固定 tag 的源码 → 用 `lib/omasnap-zh.json` 词表按**词法位置**
-替换 → `cmake` 编译 → 装到 `~/.local`。
+这一层做的事：下载**系统装的那个版本**的源码 → 用 `lib/omasnap-zh.json` 词表按
+**词法位置**替换 → `cmake` 编译 → 装到 `~/.local`。
 
 设计要点：
+
+- **pin 跟随系统包，不写死**：从 `pacman -Q omasnap` 读版本。写死过一次
+  `1.25.0`，结果系统包早升到 1.27.0 而汉化版纹丝不动，状态检测还因为
+  「标记 == pin」报绿——落后一整个 minor 都看不出来。跟系统包走之后，
+  `omarchy update` 升了 omasnap，汉化版自动转 `stale`。
 
 - **词表按字面量整串替换，不打 patch**：patch 的行号一碰上游更新就废，而且
   多行拼接的 C++ 字面量（`"…" "…"`）会被 reflow 打断。词表按词法位置把相邻
   字面量拼成一个逻辑串再替换，上游怎样折行都不影响。
 - **fail-closed**：任何一条词表没命中（上游改了该文案）就**整条中止**，绝不
   编出一个半汉化的程序。`stale` 状态就是这么来的——pin 的上游版本变了。
-- **不改二进制、不要 root**：汉化版与上游原版都放在 `~/.local/libexec/omasnap/`，
-  `~/.local/bin/omasnap` 是启动器，用软链切换。缺的系统库
-  （`libLayerShellQtInterface.so.6`）由启动器注入路径，两个版本共用。
+- **不改二进制、不要 root**：汉化版放 `~/.local/libexec/omasnap/omasnap.zh.bin`，
+  上游原版是**指向 `/usr/bin/omasnap` 的软链**（不复制一份）——复制过一次就永远
+  停在复制那一刻，「还原上游原版」会把人退回更旧的版本。`omasnap.bin` 在两者间
+  软链切换，`~/.local/bin/omasnap` 是启动器。
+- **已编过就不重编**：`.zh-built` 记下编过的版本，`zh` ↔ `stock` 来回切换不重跑
+  50 个编译单元；换版本才重编。
+- **系统库优先**：只有系统缺 `libLayerShellQtInterface.so.6` 时才注入
+  `~/.local/lib/omasnap` 的副本。`LD_LIBRARY_PATH` 优先级高于系统路径，无条件
+  注入会让旧副本赢过系统更新后的库。
 - **翻译边界**：只译「显示用」的字面量。三类明确不译——参与逻辑比较的
   （`"Screen capture failed:"` 是 `startsWith` 的判据）、协议/键值
   （`"ShowItems"` 是 D-Bus 方法）、路径与字体名（`"Screenshots"` 是目录名）。
@@ -555,7 +591,7 @@ $P zhcn-apply activity-monitor           # 应用活动监视器的汉化
 $P zhcn-revert keystroke                 # 还原英文
 $P omasnap-zh                            # Omasnap 状态：missing / stock / zh / stale
 $P omasnap-zh-install                    # 编译安装汉化版
-$P omasnap-zh-revert                     # 装回上游原版（汉化版保留，再开不必重编）
+$P omasnap-zh-revert                     # 切到上游原版（软链到 /usr/bin/omasnap；汉化版保留）
 ```
 
 ## 配套推荐
@@ -573,11 +609,11 @@ $P omasnap-zh-revert                     # 装回上游原版（汉化版保留�
 Linux 上没有 macshot（那是个 macOS 应用）。功能最接近的是 **Omasnap**：
 Omarchy 作者维护的原生 Wayland 截图器，MIT 许可、C++/Qt6 + layer-shell。
 
-Omarchy 0.4.5 已经用它替换了旧的 grim+slurp+tensaku（`migrations/1788129995.sh`
+Omarchy 4.5.0 已经用它替换了旧的 grim+slurp+tensaku（`migrations/1788129995.sh`
 里 `omarchy-pkg-drop satty tensaku`），所以它**就是** Omarchy 现在的截图流程，
 不再是二选一。与 macOS macshot 相比，差的正是那部分**截完之后的流**：
 
-| 能力 | Omasnap | Omarchy 0.4.5 之前（tensaku，已移除） |
+| 能力 | Omasnap | Omarchy 4.5.0 之前（tensaku，已移除） |
 | --- | --- | --- |
 | 智能选区（拖=区域 / 点=窗口 / 点空白=整屏） | ✅ 同一浮层里 | 分三个命令 |
 | 截完自动复制 + 10 秒浮动预览（可钉住、可拖进别的应用） | ✅ | ❌ 只有通知 |
@@ -589,7 +625,7 @@ Omarchy 0.4.5 已经用它替换了旧的 grim+slurp+tensaku（`migrations/17881
 | 界面汉化 | ✅ 面板一键（改源码重编译） | ❌ 上游无 i18n |
 
 **Omarchy 已自带，无需 AUR**：`omasnap` 就在 Omarchy 官方仓库里
-（`pacman -Si omasnap` → `Repository: omarchy`），Omarchy 0.4.5 起默认装好，
+（`pacman -Si omasnap` → `Repository: omarchy`），Omarchy 4.5.0 起默认装好，
 `omarchy-capture-screenshot` 本身就是它（见下）。只差中文 OCR 的话补一个词库：
 
 ```bash
@@ -643,9 +679,9 @@ cd "$HOME/.local/share/fcitx5/rime" && rime_deployer --build .
 
 ### Omarchy 界面中文（已自带，无需装）
 
-Omarchy 0.4.5 起**自带多语言**（`/usr/share/omarchy/default/i18n/<code>/`），
+Omarchy 4.5.0 起**自带多语言**（`/usr/share/omarchy/default/i18n/<code>/`），
 菜单、通知、快捷键面板、CLI 都在内，不再需要第三方汉化项目（`omarchy-zh-cn`
-那套已作废）。切换：**菜单 → 设置 → 语言**（底层是 `omarchy-language <code>`，
+那套已作废）。切换：**菜单 → 设置 → 区域 → 语言**（底层是 `omarchy-language <code>`，
 选择存在 `~/.config/omarchy/language`）。
 
 这一层**不由本插件代劳**；本插件只管**第三方插件**的文案（见[插件汉化](#插件汉化)）。

@@ -3,7 +3,7 @@
   "group": "activity-monitor",
   "title": "活动监视器",
   "root": "~/.config/omarchy/plugins/stappmus.activity-monitor",
-  "note": "不动：配置枚举值(Efficient/Balanced/Fast/Celsius)、单位(KiB/°C/d h s/W/MT/s/MHz)、hwmon 传感器标签 fallback(Sensor/Package)、id/key/别名。测试断言 formatBytes/formatDuration/formatTemperature 的输出，其格式串保持原样。",
+  "note": "不动：配置枚举值(Efficient/Balanced/Fast/Celsius)、单位(KiB/°C/d h s/W/MT/s/MHz)、hwmon 传感器标签 fallback(Sensor/Package)、id/key/别名。测试断言 formatBytes/formatDuration/formatTemperature 的输出，其格式串保持原样。 2.2.0 起：进程结束/桌面窗口/进程搜索那一批新 UI 已补译；芯片布局预设名（Panther Lake · 4P + 8E + 4LP-E 等）与架构叙述句不译——它们是硬件型号与厂商架构术语。",
   "replacements": [
     {
       "file": "Panel.qml",
@@ -169,8 +169,8 @@
     },
     {
       "file": "Panel.qml",
-      "find": "tooltipText: \"Activity\"",
-      "replace": "tooltipText: \"活动监视器\"",
+      "find": "tooltipText: root.detached ? \"Focus Activity Monitor\" : \"Activity\"",
+      "replace": "tooltipText: root.detached ? \"聚焦活动监视器\" : \"活动监视器\"",
       "count": 1
     },
     {
@@ -223,8 +223,8 @@
     },
     {
       "file": "Panel.qml",
-      "find": "text: \"Changes apply immediately and are saved with your Omarchy bar layout.\"",
-      "replace": "text: \"更改即时生效，并随 Omarchy 面板布局保存。\"",
+      "find": "text: \"Changes apply immediately.\"",
+      "replace": "text: \"更改即时生效。\"",
       "count": 1
     },
     {
@@ -349,14 +349,14 @@
     },
     {
       "file": "Panel.qml",
-      "find": "placeholderText: \"\\uf002 Search\"",
-      "replace": "placeholderText: \"\\uf002 搜索\"",
+      "find": "placeholderText: root.closingApps ? \"Search to close…\" : \"\\uf002 Search\"",
+      "replace": "placeholderText: root.closingApps ? \"搜索以结束进程…\" : \"\\uf002 搜索\"",
       "count": 1
     },
     {
       "file": "Panel.qml",
-      "find": "title: \"Activity\"",
-      "replace": "title: \"活动监视器\"",
+      "find": "      iconComponent: activityIcon\n      title: \"Activity\"",
+      "replace": "      iconComponent: activityIcon\n      title: \"活动监视器\"",
       "count": 1
     },
     {
@@ -421,8 +421,8 @@
     },
     {
       "file": "ProcessActionController.qml",
-      "find": "_status = \"Ending \" + _activeAction.name + \"…\"",
-      "replace": "_status = \"正在结束 \" + _activeAction.name + \"…\"",
+      "find": "    _status = \"Ending \" + _activeAction.name + \"…\"",
+      "replace": "    _status = \"正在结束 \" + _activeAction.name + \"…\"",
       "count": 1
     },
     {
@@ -555,6 +555,78 @@
       "file": "manifest.json",
       "find": "\"description\": \"Disable to skip CPU package-energy sampling in the detailed view.\"",
       "replace": "\"description\": \"关闭后详细视图不再采样 CPU 封装能耗。\"",
+      "count": 1
+    },
+    {
+      "file": "Panel.qml",
+      "find": "    id: detachedWindow\n    title: \"Activity Monitor\"",
+      "replace": "    id: detachedWindow\n    title: \"活动监视器\"",
+      "count": 1
+    },
+    {
+      "file": "Panel.qml",
+      "find": "text: \"Share of time at least one task was waiting for memory or I/O, averaged over 10 seconds.\"",
+      "replace": "text: \"10 秒内至少有一个任务在等待内存或 I/O 的时间占比。\"",
+      "count": 1
+    },
+    {
+      "file": "Panel.qml",
+      "find": "return waits.length ? \"Task stalls (10 s avg) · \" + waits.join(\" · \") : \"\"",
+      "replace": "return waits.length ? \"任务等待（10 秒均值）· \" + waits.join(\" · \") : \"\"",
+      "count": 1
+    },
+    {
+      "file": "Panel.qml",
+      "find": "tooltipText: root.detached ? \"Return to the expanded bar view\" : \"Keep open as a desktop window\"",
+      "replace": "tooltipText: root.detached ? \"回到展开的面板视图\" : \"作为桌面窗口保持打开\"",
+      "count": 1
+    },
+    {
+      "file": "ProcessActionController.qml",
+      "find": "_status = \"Close requested for \" + action.name",
+      "replace": "_status = \"已请求结束 \" + action.name",
+      "count": 1
+    },
+    {
+      "file": "Panel.qml",
+      "find": "text: root.detached ? \"Attach\" : \"Detach\"",
+      "replace": "text: root.detached ? \"吸附回面板\" : \"独立成窗口\"",
+      "count": 1
+    },
+    {
+      "file": "Panel.qml",
+      "find": "if (graph.hoverIndex < 0) return Math.round(graph.span) + \" s history\"",
+      "replace": "if (graph.hoverIndex < 0) return \"历史 \" + Math.round(graph.span) + \" 秒\"",
+      "count": 1
+    },
+    {
+      "file": "Panel.qml",
+      "find": ": Model.formatBytes(history[i], \"/s\") + \" total\"",
+      "replace": ": \"合计 \" + Model.formatBytes(history[i], \"/s\")",
+      "count": 1
+    },
+    {
+      "file": "Panel.qml",
+      "find": "return age + \" s ago · \" + amount",
+      "replace": "return amount + \" · \" + age + \" 秒前\"",
+      "count": 1
+    },
+    {
+      "file": "Panel.qml",
+      "find": "waits.push(\"memory \" + pressure.memory.toFixed(1) + \"%\")",
+      "replace": "waits.push(\"内存 \" + pressure.memory.toFixed(1) + \"%\")",
+      "count": 1
+    },
+    {
+      "file": "ProcessActionController.qml",
+      "find": "      _status = \"Closing \" + _activeAction.name + \"…\"",
+      "replace": "      _status = \"正在关闭 \" + _activeAction.name + \"…\"",
+      "count": 1
+    },
+    {
+      "file": "Panel.qml",
+      "find": "? \"No processes match “\" + root.processQuery + \"”\"",
+      "replace": "? \"没有匹配 “\" + root.processQuery + \"” 的进程\"",
       "count": 1
     }
   ]

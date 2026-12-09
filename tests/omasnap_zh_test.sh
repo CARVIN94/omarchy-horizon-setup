@@ -107,6 +107,31 @@ mkdir -p "$OMASNAP_BIN_DIR" "$TMP/emptybin"
 # shellcheck source=../lib/omasnapzh.sh
 source "$ROOT/lib/omasnapzh.sh"
 
+printf '\n=== 3b. pin 跟随系统包，不写死 ===\n'
+# 写死过 1.25.0，结果系统包升到 1.27 时汉化版纹丝不动、状态还报绿。
+# 这两条断言锁住「pin 从 pacman 读」这条口径。
+unset OMASNAP_ZH_PIN
+mkdir -p "$TMP/pacman"
+cat > "$TMP/pacman/pacman" <<'SH'
+#!/bin/sh
+# 桩：模拟 `pacman -Q omasnap` 的输出格式（版本带 pkgrel）
+echo "omasnap ${STUB_PKG_VERSION:-1.27.0-1}"
+SH
+chmod +x "$TMP/pacman/pacman"
+eq "pin 取系统包版本并去掉 pkgrel" \
+  "$(PATH="$TMP/pacman:$PATH" STUB_PKG_VERSION=1.27.0-1 omasnapzh_pin)" "1.27.0"
+eq "系统包升版后 pin 跟着变" \
+  "$(PATH="$TMP/pacman:$PATH" STUB_PKG_VERSION=1.28.2-3 omasnapzh_pin)" "1.28.2"
+# 没装包时退回兜底常量，绝不返回空串（空 pin 会让 stale 永远成立）
+eq "没装包时退回兜底 pin" \
+  "$(PATH="$TMP/nonexistent:/usr/bin:/bin" omasnapzh_pin)" "$OMASNAP_ZH_FALLBACK_PIN"
+# 显式覆盖优先（手动 pin / 测试用）
+eq "显式 OMASNAP_ZH_PIN 优先" \
+  "$(PATH="$TMP/pacman:$PATH" STUB_PKG_VERSION=1.27.0-1 OMASNAP_ZH_PIN=0.0.1 omasnapzh_pin)" "0.0.1"
+export OMASNAP_ZH_PIN="$PIN_FIXTURE"
+
+printf '\n=== 4. 状态：stock/zh/stale/missing 从实际二进制读出 ===\n'
+
 # 用 PATH 桩模拟「装没装 omasnap」
 mkdir -p "$TMP/stub"
 printf '#!/bin/sh\nexit 0\n' > "$TMP/stub/omasnap"
@@ -128,19 +153,26 @@ eq "标记与 pin 一致 → zh" "$(omasnapzh_state)" "zh"
 printf '%s\n' "$PIN_FIXTURE-other" > "$OMASNAP_ZH_MARK"
 eq "标记与 pin 不一致 → stale" "$(omasnapzh_state)" "stale"
 
-printf '\n=== 5. revert：无汉化版时拒绝，不静默失败 ===\n'
+printf '\n=== 5. revert：无原版可还原时拒绝，不静默失败 ===\n'
+# stock 现在软链到系统装的 omasnap 包（跟着 pacman 走，不再复制一份）。
+# 所以「没有原版」= 系统也没装。用 OMASNAP_STOCK_BIN 指向不存在的路径模拟。
+export OMASNAP_STOCK_BIN="$TMP/no-such-omasnap"
 printf '%s\n' "$PIN_FIXTURE" > "$OMASNAP_ZH_MARK"
 omasnapzh_revert >/dev/null 2>&1
-eq "没有 stock 二进制时 revert 失败" "$?" "1"
+eq "系统没装 omasnap 时 revert 失败" "$?" "1"
 
-printf 'x' > "$OMASNAP_BIN_DIR/omasnap.stock.bin"
+# 系统有包 → stock 自动软链过去，revert 成立
+printf '#!/bin/sh\nexit 0\n' > "$TMP/sysbin-omasnap"
+chmod +x "$TMP/sysbin-omasnap"
+export OMASNAP_STOCK_BIN="$TMP/sysbin-omasnap"
 printf 'y' > "$OMASNAP_BIN_DIR/omasnap.zh.bin"
-chmod +x "$OMASNAP_BIN_DIR/omasnap.stock.bin" "$OMASNAP_BIN_DIR/omasnap.zh.bin"
+chmod +x "$OMASNAP_BIN_DIR/omasnap.zh.bin"
 ln -sfn omasnap.zh.bin "$OMASNAP_BIN_DIR/omasnap.bin"
 printf '%s\n' "$PIN_FIXTURE" > "$OMASNAP_ZH_MARK"
 omasnapzh_revert >/dev/null 2>&1
 eq "revert 后退出码 0" "$?" "0"
 eq "revert 后指向 stock" "$(readlink "$OMASNAP_BIN_DIR/omasnap.bin")" "omasnap.stock.bin"
+eq "stock 软链指向系统包" "$(readlink "$OMASNAP_BIN_DIR/omasnap.stock.bin")" "$TMP/sysbin-omasnap"
 [ -f "$OMASNAP_ZH_MARK" ] && bad "revert 后标记未清" || ok "revert 后标记已清"
 eq "revert 后状态为 stock" "$(omasnapzh_state)" "stock"
 [ -f "$OMASNAP_BIN_DIR/omasnap.zh.bin" ] && ok "汉化二进制保留（再次开启不必重编译）" \
