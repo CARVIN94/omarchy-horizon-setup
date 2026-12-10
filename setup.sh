@@ -17,7 +17,7 @@
 #
 # 用法:
 #   setup.sh status
-#   setup.sh toggle keys|scroll|clip|npm|ghproxy|gtranslate
+#   setup.sh toggle keys|scroll|clip|npm|ghproxy|gtranslate|misemirror
 #   setup.sh rules
 #   setup.sh update-hosts              # 手动/定时刷新 hosts
 #   setup.sh hosts-install-block       # 输出一次性安装块（配合 sudo 执行）
@@ -63,12 +63,13 @@ status() {
   # 前五个字段的历史契约保持不变（面板与既有脚本依赖此顺序）。
   # 末尾追加 ghhosts/ghtimer/gtranslate：hosts 改写与两个每日定时的独立状态。
   # desktop/sharks 再加在最后：面板按名取值，位置不影响既有消费者。
-  printf 'keys=%s scroll=%s clip=%s npm=%s ghproxy=%s ufw=%s rules=%s ghhosts=%s ghtimer=%s gtranslate=%s desktop=%s sharks=%s\n' \
+  printf 'keys=%s scroll=%s clip=%s npm=%s ghproxy=%s ufw=%s rules=%s ghhosts=%s ghtimer=%s gtranslate=%s desktop=%s sharks=%s misemirror=%s\n' \
     "$(b mac_keys_on)" "$(b mac_scroll_on)" "$(b mac_clip_on)" \
     "$(b dev_npm_on)" "$(b dev_ghproxy_on)" \
     "$(b fw_enabled)" "$(fw_list_merged | wc -l)" \
     "$(b hst_on)" "$(b hst_sys_timer_on)" "$(b gt_on)" \
-    "$(b desktop_ocean_on)" "$(desktop_sharks)"
+    "$(b desktop_ocean_on)" "$(desktop_sharks)" \
+    "$(b dev_mise_on)"
 }
 
 # 规则列表：面板消费，每行一条（TAB 分隔）。
@@ -108,6 +109,12 @@ do_toggle() { # $1=target
       if dev_ghproxy_on; then g=0; else g=1; fi
       dev_write_ghproxy "$g"
       ;;
+    misemirror)
+      # 纯用户态写文件，免提权；写坏会被 dev_write_mise 当场回滚。
+      local m
+      if dev_mise_on; then m=0; else m=1; fi
+      dev_write_mise "$m" || true
+      ;;
     gtranslate)
       # 与 ghproxy 同构：先写再报状态；写失败只降级不中断，状态照实汇报。
       local t
@@ -124,7 +131,7 @@ usage() {
   cat >&2 <<'USAGE'
 usage:
   setup.sh status
-  setup.sh toggle keys|scroll|clip|npm|ghproxy|gtranslate
+  setup.sh toggle keys|scroll|clip|npm|ghproxy|gtranslate|misemirror
   setup.sh rules
   setup.sh update-hosts
   setup.sh hosts-install-block

@@ -72,3 +72,137 @@ dev_write_ghproxy() {
     fi
   fi
 }
+
+# ---- mise 换源 -------------------------------------------------------------
+
+# mise 直连 GitHub Releases 实测 15–600 KB/s，且常在 http_download_timeout
+# （默认 1800s）内下不完 200 MB 的包。镜像实测 2.5–5 MB/s。
+#
+# 只重写 https://github.com/：GitHub 会把下载 302 到 release-assets.githubusercontent.com，
+# 慢的正是那个重定向目标；镜像对同一路径直接回 200，不重定向，所以一条规则就够。
+# api.github.com 与 github.com 不重叠，保持直连，mise 仍能校验版本元数据与 attestation。
+DEV_MISE_CONF="${DEV_MISE_CONF:-$HOME/.config/mise/config.toml}"
+DEV_MISE_MIRROR="${DEV_MISE_MIRROR:-https://ghfast.top/}"
+DEV_MISE_TABLE='[settings.url_replacements]'
+DEV_MISE_KEY='"https://github.com/"'
+DEV_MISE_START='# horizon.setup:mise-mirror'
+DEV_MISE_END='# horizon.setup:mise-mirror-end'
+# 「收编」标记：值恰好等于镜像、但那一行是用户自己写的。关闭时只摘标记不删行。
+DEV_MISE_ADOPT_START='# horizon.setup:mise-mirror-adopted'
+DEV_MISE_ADOPT_END='# horizon.setup:mise-mirror-adopted-end'
+
+# mise 换源：管理块在且值正确（镜像前缀可被 DEV_MISE_MIRROR 覆盖，便于换镜像）。
+dev_mise_on() {
+  [[ -f "$DEV_MISE_CONF" ]] || return 1
+  # 自己的块与「收编」标记都算开：两种情况下镜像都在生效。
+  local want="${DEV_MISE_MIRROR}https://github.com/"
+  { grep -q "^${DEV_MISE_START}\$" "$DEV_MISE_CONF" ||
+    grep -q "^${DEV_MISE_ADOPT_START}\$" "$DEV_MISE_CONF"; } &&
+    grep -qF "${DEV_MISE_KEY} = \"$want\"" "$DEV_MISE_CONF"
+}
+
+# devtools.sh 可被单独 source（测试/调试），hst_err 未必在。
+dev_mise_err() { printf 'horizon.setup: %s\n' "$*" >&2; }
+
+# 该表里 `"https://github.com/"` 这一行（不带 marker）的值。没有则输出空。
+dev_mise_existing_value() {
+  [[ -f "$DEV_MISE_CONF" ]] || return 0
+  # TOML 里含 / 的键必须加引号，单双引号都算；取第一个匹配。
+  sed -n "s/^[[:space:]]*[\"']https:\/\/github\.com\/[\"'][[:space:]]*=[[:space:]]*[\"']\(.*\)[\"'][[:space:]]*\$/\1/p" \
+    "$DEV_MISE_CONF" | head -1
+}
+
+# 写入。必须处理干净，否则会写坏用户的 mise 配置：
+#   ① 表不存在        → 新建 [settings.url_replacements] 段，块放段内
+#   ② 表已存在        → 只往该段里插块；**绝不能追加第二个同名表**，
+#                        TOML 会报 duplicate key 并让整个文件失效（连 [tools] 一起丢）
+#   ③ 键已存在但无块  → 若值与我们相同，给那一行套上 marker（收编）；
+#                        值不同则是冲突，拒绝写入并说明，绝不制造重复键
+#   ④ 已是开态        → 幂等，不重复插
+dev_write_mise() {
+  local on="$1"
+  [[ -f "$DEV_MISE_CONF" ]] || {
+    mkdir -p "$(dirname "$DEV_MISE_CONF")"
+    : > "$DEV_MISE_CONF"
+  }
+
+  if [[ "$on" != 1 ]]; then
+    # 关闭 = 摘掉 ADOPT 标记（用户原有的行保留），再删自己的块。
+    sed -i.bak "\|^${DEV_MISE_ADOPT_START}\$|d;\|^${DEV_MISE_ADOPT_END}\$|d" "$DEV_MISE_CONF" && rm -f "$DEV_MISE_CONF.bak"
+    sed -i.bak "\|^${DEV_MISE_START}\$|,\|^${DEV_MISE_END}\$|d" "$DEV_MISE_CONF" && rm -f "$DEV_MISE_CONF.bak"
+    dev_mise_drop_empty_table
+    return 0
+  fi
+
+  dev_mise_on && return 0          # 已是开态，幂等
+  # 先清掉自己的旧块（换镜像时会留下旧值）
+  sed -i.bak "\|^${DEV_MISE_START}\$|,\|^${DEV_MISE_END}\$|d" "$DEV_MISE_CONF" && rm -f "$DEV_MISE_CONF.bak"
+
+  local want="${DEV_MISE_MIRROR}https://github.com/"
+  local have
+  have=$(dev_mise_existing_value)
+
+  if [[ -n "$have" && "$have" != "$want" ]]; then
+    # ③ 冲突：用户自己写过别的 github.com 重写。再加一行就是重复键 ⇒ 整个文件失效。
+    dev_mise_err "mise 配置里已有 github.com 的重写（-> $have），未覆盖。如要改用镜像，先手动删掉那一行：$DEV_MISE_CONF"
+    return 1
+  fi
+
+  if [[ -n "$have" ]]; then
+    # ③ 值相同但无 marker：这一行是用户自己写的，只是值恰好等于镜像。
+    # 用 ADOPT 标记（不是自己的块），关闭时只摘标记、**保留那一行**——
+    # 删掉别人的配置等于替用户做决定。
+    awk -v start="$DEV_MISE_ADOPT_START" -v end="$DEV_MISE_ADOPT_END" '
+      !done && $0 ~ /^[[:space:]]*["'"'"']https:\/\/github\.com\/["'"'"'][[:space:]]*=/ {
+        print start; print; print end; done = 1; next
+      }
+      { print }
+    ' "$DEV_MISE_CONF" > "$DEV_MISE_CONF.tmp" && mv "$DEV_MISE_CONF.tmp" "$DEV_MISE_CONF"
+  else
+    local block
+    block=$(printf '%s\n%s = "%s"\n%s' "$DEV_MISE_START" "$DEV_MISE_KEY" "$want" "$DEV_MISE_END")
+    if grep -qxF "$DEV_MISE_TABLE" "$DEV_MISE_CONF"; then
+      # ② 表已存在：插到表头之后（第一次出现处），避免塞到文件末尾变成重复表。
+      awk -v t="$DEV_MISE_TABLE" -v b="$block" '
+        !done && $0 == t { print; print b; done = 1; next }
+        { print }
+      ' "$DEV_MISE_CONF" > "$DEV_MISE_CONF.tmp" && mv "$DEV_MISE_CONF.tmp" "$DEV_MISE_CONF"
+    else
+      # ① 表不存在：末尾新建段
+      printf '\n%s\n%s\n' "$DEV_MISE_TABLE" "$block" >> "$DEV_MISE_CONF"
+    fi
+  fi
+
+  # 写坏了必须当场报出来，而不是等用户下次 mise 报 TOML 错。
+  if ! mise settings url_replacements >/dev/null 2>&1; then
+    dev_mise_err "mise 配置写入后无法解析，已回滚。检查 $DEV_MISE_CONF"
+    dev_write_mise 0 >/dev/null 2>&1 || true
+    return 1
+  fi
+}
+
+# 关闭后若 [settings.url_replacements] 段已空（只剩表头与空行），删掉表头，
+# 免得给用户留一张他从没写过的空表。
+dev_mise_drop_empty_table() {
+  [[ -f "$DEV_MISE_CONF" ]] || return 0
+  awk -v t="$DEV_MISE_TABLE" '
+    { lines[NR] = $0 }
+    END {
+      # 找表头行，判断到下一个表头/文件尾之间是否有非空非注释内容
+      hdr = 0
+      for (i = 1; i <= NR; i++) if (lines[i] == t) { hdr = i; break }
+      if (!hdr) { for (i = 1; i <= NR; i++) print lines[i]; exit }
+      body = 0
+      for (i = hdr + 1; i <= NR; i++) {
+        l = lines[i]
+        if (l ~ /^\[/) break
+        if (l ~ /^[[:space:]]*$/) continue
+        body = 1; break
+      }
+      for (i = 1; i <= NR; i++) {
+        if (!body && i == hdr) continue
+        print lines[i]
+      }
+    }
+  ' "$DEV_MISE_CONF" > "$DEV_MISE_CONF.tmp" && mv "$DEV_MISE_CONF.tmp" "$DEV_MISE_CONF"
+}

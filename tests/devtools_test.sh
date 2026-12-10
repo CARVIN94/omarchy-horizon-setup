@@ -147,6 +147,102 @@ eq "ON 没有误用 @refresh" "$(grep -c "@refresh.service" "$SYSTEMCTL_LOG")" "
 # 开关状态本身也必须是开
 if dev_ghproxy_on; then ok "开关状态为开"; else bad "开关状态应为开"; fi
 
+printf '\n=== 7. mise 换源：写入 / 幂等 / 清除 ===\n'
+export DEV_MISE_CONF="$TMP/mise/config.toml"
+mkdir -p "$TMP/mise"
+printf '[tools]\nnode = "latest"\n\n[settings.upgrade]\n' > "$DEV_MISE_CONF"
+
+if dev_mise_on; then bad "初始应为关"; else ok "初始为关"; fi
+dev_write_mise 1
+if dev_mise_on; then ok "开启后状态为开"; else bad "开启后应为开"; fi
+grep -qF '"https://github.com/" = "https://ghfast.top/https://github.com/"' "$DEV_MISE_CONF" \
+  && ok "映射已写入" || bad "映射未写入"
+grep -qxF '[settings.url_replacements]' "$DEV_MISE_CONF" \
+  && ok "已建表" || bad "未建表"
+# 幂等：重复开启不产生第二份块
+dev_write_mise 1
+eq "重复开启不重复插入" "$(grep -c '^# horizon.setup:mise-mirror$' "$DEV_MISE_CONF")" "1"
+# [tools] 必须活着
+grep -q '^node = "latest"' "$DEV_MISE_CONF" && ok "[tools] 未被破坏" || bad "[tools] 被破坏"
+dev_write_mise 0
+if dev_mise_on; then bad "关闭后应为关"; else ok "关闭后状态为关"; fi
+grep -q 'horizon.setup:mise-mirror' "$DEV_MISE_CONF" && bad "块未清除" || ok "块已清除"
+grep -q '^node = "latest"' "$DEV_MISE_CONF" && ok "关闭后 [tools] 仍完好" || bad "关闭后 [tools] 被破坏"
+
+printf '\n=== 8. 闸门：已有同名表时绝不追加第二个（会 TOML 崩掉整个配置）===\n'
+# 真 bug 风险：天真实现会在文件末尾再写一个 [settings.url_replacements]，
+# TOML 报 duplicate key ⇒ 整个 config.toml 失效，连 [tools] 一起丢。
+cat > "$DEV_MISE_CONF" <<'EOT'
+[tools]
+node = "latest"
+
+[settings.url_replacements]
+"https://example.com/" = "https://other.example/"
+
+[settings.upgrade]
+EOT
+dev_write_mise 1
+eq "同名表仍只有一个" "$(grep -cxF '[settings.url_replacements]' "$DEV_MISE_CONF")" "1"
+grep -qF '"https://example.com/" = "https://other.example/"' "$DEV_MISE_CONF" \
+  && ok "用户已有条目未丢失" || bad "用户条目丢失"
+# 用 mise 自己解析，证明文件没被写坏
+XDG_CONFIG_HOME="$TMP" mise settings url_replacements >/dev/null 2>&1 \
+  && ok "mise 能解析（配置未失效）" || bad "mise 解析失败 —— 配置被写坏"
+dev_write_mise 0
+grep -qF '"https://example.com/" = "https://other.example/"' "$DEV_MISE_CONF" \
+  && ok "关闭后用户条目仍在" || bad "关闭误删用户条目"
+XDG_CONFIG_HOME="$TMP" mise settings url_replacements 2>/dev/null | grep -q 'github.com' \
+  && bad "关闭后镜像仍在" || ok "关闭后镜像已移除"
+
+printf '\n=== 9. 表在文件末尾（无后续段）===\n'
+printf '[tools]\nnode = "latest"\n\n[settings.url_replacements]\n"https://example.com/" = "https://other.example/"\n' > "$DEV_MISE_CONF"
+dev_write_mise 1
+eq "仍只有一个同名表" "$(grep -cxF '[settings.url_replacements]' "$DEV_MISE_CONF")" "1"
+XDG_CONFIG_HOME="$TMP" mise settings url_replacements >/dev/null 2>&1 \
+  && ok "mise 能解析（表在末尾）" || bad "表在末尾时写坏"
+
+printf '\n=== 10. 空文件 ===\n'
+: > "$DEV_MISE_CONF"
+dev_write_mise 1
+if dev_mise_on; then ok "空文件也能开启"; else bad "空文件开启失败"; fi
+XDG_CONFIG_HOME="$TMP" mise settings url_replacements >/dev/null 2>&1 \
+  && ok "空文件写入后可解析" || bad "空文件写入后解析失败"
+
+printf '\n=== 11. 闸门：已有同值但无 marker ⇒ 收编，关闭时保留用户那行 ===\n'
+# 真 bug 风险：用户可能自己写过同样的映射（换过源又换回来）。
+# 天真实现会再加一行 ⇒ duplicate key；或关闭时把用户那行一起删掉。
+cat > "$DEV_MISE_CONF" <<'EOT'
+[tools]
+node = "latest"
+
+[settings.url_replacements]
+"https://github.com/" = "https://ghfast.top/https://github.com/"
+EOT
+dev_write_mise 1
+eq "收编后仍只有一行映射" "$(grep -c '^"https://github.com/"' "$DEV_MISE_CONF")" "1"
+XDG_CONFIG_HOME="$TMP" mise settings url_replacements >/dev/null 2>&1 \
+  && ok "收编后可解析" || bad "收编后解析失败"
+dev_write_mise 0
+grep -qF '"https://github.com/" = "https://ghfast.top/https://github.com/"' "$DEV_MISE_CONF" \
+  && ok "关闭后用户原有那行仍在" || bad "关闭误删用户原有的行"
+grep -q 'horizon.setup:mise-mirror' "$DEV_MISE_CONF" \
+  && bad "关闭后仍留有 marker" || ok "关闭后 marker 已摘"
+
+printf '\n=== 12. 闸门：用户已配了别的镜像 ⇒ 拒绝覆盖，不制造重复键 ===\n'
+cat > "$DEV_MISE_CONF" <<'EOT'
+[tools]
+node = "latest"
+
+[settings.url_replacements]
+"https://github.com/" = "https://user-own-mirror.example/"
+EOT
+if dev_write_mise 1 2>/dev/null; then bad "冲突时应拒绝"; else ok "冲突时拒绝写入"; fi
+grep -qF 'https://user-own-mirror.example/' "$DEV_MISE_CONF" \
+  && ok "用户配置未被覆盖" || bad "用户配置被覆盖了"
+eq "未制造第二行" "$(grep -c '^"https://github.com/"' "$DEV_MISE_CONF")" "1"
+XDG_CONFIG_HOME="$TMP" mise settings url_replacements >/dev/null 2>&1 \
+  && ok "冲突后配置仍可解析" || bad "冲突后配置失效"
+
 printf '\n---------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

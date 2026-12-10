@@ -102,6 +102,7 @@ P=~/.config/omarchy/plugins/horizon.setup/setup.sh
 $P status                     # 全部开关状态（含 ufw 与规则条数）
 $P rules                      # 当前 ufw 规则（TAB 分隔）
 $P toggle keys                # 开/关 Mac 快捷键
+$P toggle misemirror          # 开/关 mise 换源
 $P fw-add 3082 tcp 192.168.0.0/24 'DSH web'   # 新增放行（会弹一次授权）
 $P fw-del 3082 tcp 192.168.0.0/24 'DSH web'   # 精确删除（同样授权）
 $P desktop                    # 桌面海洋状态（TAB 分隔行）
@@ -118,7 +119,7 @@ $P desktop-ensure                # 手改配置/重启后幂等拉起桌面层
 | Tab | 内容 | 说明 |
 | --- | --- | --- |
 | **Mac 习惯** | Mac 快捷键、自然滚动、剪贴板快捷键 | 键位、滚动与剪贴板。 |
-| **开发环境** | npm 换源、GitHub 加速、Google 翻译修复 | 包管理与网络。 |
+| **环境配置** | npm 换源、GitHub 加速、Google 翻译修复、mise 换源 | 包管理与网络。 |
 | **防火墙** | ufw 规则列表 + 增删 | 读写分离：读免权限，写走一次授权。 |
 | **插件汉化** | 第三方插件中文文案与 Omasnap 界面的汉化/还原 | 映射表组改文案 + Omasnap 改源码重编译，都免授权。 |
 | **桌面** | 桌面海洋（ASCII 鲨鱼群）开关与阵容 | 只写本插件自有配置，不碰 Omarchy 配置。 |
@@ -170,6 +171,35 @@ CORS 拒绝），不对外暴露、不联网。多屏目前只覆盖主屏。点
 注意它只改写 `git` 自己的流量。`raw.githubusercontent.com` 上的文件
 （脚本 `curl`、包管理器、编辑器插件）**不经这条规则**，整段 IP 挂掉时需手写镜像
 URL —— 详见下面「已知天花板」。
+
+### mise 换源
+
+mise 装工具时直连 GitHub Releases。实测国内 **15–600 KB/s**，而
+`http_download_timeout` 默认 1800 秒，200 MB 的包经常在超时前下不完（典型报错
+`HTTP download timed out after 1800.00s`，只收到 66 MB）。镜像实测 **2.5–5 MB/s**。
+
+开关往 `~/.config/mise/config.toml` 写一个带标记的管理块：
+
+```toml
+[settings.url_replacements]
+# horizon.setup:mise-mirror
+"https://github.com/" = "https://ghfast.top/https://github.com/"
+# horizon.setup:mise-mirror-end
+```
+
+**为什么一条规则就够**：mise 请求 `github.com/.../releases/download/...`，GitHub 会
+302 到 `release-assets.githubusercontent.com`——慢的正是那个重定向目标。镜像对同一
+路径**直接回 200**，不重定向，于是绕开了它。`api.github.com` 与 `github.com` 不重叠，
+保持直连，mise 仍能校验版本元数据与 attestation。
+
+**免授权**：只写用户态文件。但写 TOML 有个坑——若你已经有
+`[settings.url_replacements]` 表，天真地在文件末尾再写一个同名表会让 TOML 报
+`duplicate key`，**整个 config.toml 失效，连 `[tools]` 一起丢**。所以开关会把块插到
+已有表内部，而不是新建表；写完还会用 `mise settings url_replacements` 自检，解析
+失败当场回滚。已有表里的你自己的条目原样保留，关闭时只删自己的块。
+
+只重写 mise 自己的 HTTP 请求。asdf 插件脚本、插件调用的 `curl`、Git、外部包管理器
+各有各的配置（git 见上一节）。
 
 ### GitHub hosts 加速（一次性安装，非开关）
 
