@@ -174,7 +174,11 @@ dev_write_mise() {
   fi
 
   # 写坏了必须当场报出来，而不是等用户下次 mise 报 TOML 错。
-  if ! mise settings url_replacements >/dev/null 2>&1; then
+  # **必须用 MISE_GLOBAL_CONFIG_FILE 钉住刚写的那个文件**：裸跑
+  # `mise settings url_replacements` 会按 cwd 向上发现配置，读到的可能是用户
+  # 真实的 ~/.config/mise/config.toml（那里本来就有 github.com 重写）⇒ 永远返回
+  # 成功，自检形同虚设（实测：往文件里塞坏 TOML 也不报错）。
+  if ! MISE_GLOBAL_CONFIG_FILE="$DEV_MISE_CONF" mise settings url_replacements >/dev/null 2>&1; then
     dev_mise_err "mise 配置写入后无法解析，已回滚。检查 $DEV_MISE_CONF"
     dev_write_mise 0 >/dev/null 2>&1 || true
     return 1

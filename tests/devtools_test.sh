@@ -147,6 +147,17 @@ eq "ON 没有误用 @refresh" "$(grep -c "@refresh.service" "$SYSTEMCTL_LOG")" "
 # 开关状态本身也必须是开
 if dev_ghproxy_on; then ok "开关状态为开"; else bad "开关状态应为开"; fi
 
+# 在隔离环境里问 mise 读到什么。**必须 cd 进 TMP**：mise 的配置发现会从 cwd
+# 向上找，cwd 在 $HOME 下时会读到真实的 ~/.config/mise/config.toml —— 测试就会
+# 拿用户的真实配置当断言对象（实测在插件目录里跑就假红：关闭后仍读到 github.com）。
+mise_isolated() {
+  ( cd "$TMP" && XDG_CONFIG_HOME="$TMP" mise settings url_replacements 2>&1 )
+}
+# 能否解析。TOML 坏了 mise 打的是 **WARN "Error loading settings file … TOML parse
+# error"**，然后才回落成 "Setting … is not set"（也是 ERROR）。所以只查 ERROR 抓不到
+# 解析失败 —— 必须查 "parse error" 与 "Error loading"。
+mise_parses() { ! mise_isolated | grep -qE 'parse error|Error loading'; }
+
 printf '\n=== 7. mise 换源：写入 / 幂等 / 清除 ===\n'
 export DEV_MISE_CONF="$TMP/mise/config.toml"
 mkdir -p "$TMP/mise"
@@ -186,26 +197,26 @@ eq "同名表仍只有一个" "$(grep -cxF '[settings.url_replacements]' "$DEV_M
 grep -qF '"https://example.com/" = "https://other.example/"' "$DEV_MISE_CONF" \
   && ok "用户已有条目未丢失" || bad "用户条目丢失"
 # 用 mise 自己解析，证明文件没被写坏
-XDG_CONFIG_HOME="$TMP" mise settings url_replacements >/dev/null 2>&1 \
+mise_parses \
   && ok "mise 能解析（配置未失效）" || bad "mise 解析失败 —— 配置被写坏"
 dev_write_mise 0
 grep -qF '"https://example.com/" = "https://other.example/"' "$DEV_MISE_CONF" \
   && ok "关闭后用户条目仍在" || bad "关闭误删用户条目"
-XDG_CONFIG_HOME="$TMP" mise settings url_replacements 2>/dev/null | grep -q 'github.com' \
+mise_isolated | grep -q 'github.com' \
   && bad "关闭后镜像仍在" || ok "关闭后镜像已移除"
 
 printf '\n=== 9. 表在文件末尾（无后续段）===\n'
 printf '[tools]\nnode = "latest"\n\n[settings.url_replacements]\n"https://example.com/" = "https://other.example/"\n' > "$DEV_MISE_CONF"
 dev_write_mise 1
 eq "仍只有一个同名表" "$(grep -cxF '[settings.url_replacements]' "$DEV_MISE_CONF")" "1"
-XDG_CONFIG_HOME="$TMP" mise settings url_replacements >/dev/null 2>&1 \
+mise_parses \
   && ok "mise 能解析（表在末尾）" || bad "表在末尾时写坏"
 
 printf '\n=== 10. 空文件 ===\n'
 : > "$DEV_MISE_CONF"
 dev_write_mise 1
 if dev_mise_on; then ok "空文件也能开启"; else bad "空文件开启失败"; fi
-XDG_CONFIG_HOME="$TMP" mise settings url_replacements >/dev/null 2>&1 \
+mise_parses \
   && ok "空文件写入后可解析" || bad "空文件写入后解析失败"
 
 printf '\n=== 11. 闸门：已有同值但无 marker ⇒ 收编，关闭时保留用户那行 ===\n'
@@ -220,7 +231,7 @@ node = "latest"
 EOT
 dev_write_mise 1
 eq "收编后仍只有一行映射" "$(grep -c '^"https://github.com/"' "$DEV_MISE_CONF")" "1"
-XDG_CONFIG_HOME="$TMP" mise settings url_replacements >/dev/null 2>&1 \
+mise_parses \
   && ok "收编后可解析" || bad "收编后解析失败"
 dev_write_mise 0
 grep -qF '"https://github.com/" = "https://ghfast.top/https://github.com/"' "$DEV_MISE_CONF" \
@@ -240,7 +251,7 @@ if dev_write_mise 1 2>/dev/null; then bad "冲突时应拒绝"; else ok "冲突�
 grep -qF 'https://user-own-mirror.example/' "$DEV_MISE_CONF" \
   && ok "用户配置未被覆盖" || bad "用户配置被覆盖了"
 eq "未制造第二行" "$(grep -c '^"https://github.com/"' "$DEV_MISE_CONF")" "1"
-XDG_CONFIG_HOME="$TMP" mise settings url_replacements >/dev/null 2>&1 \
+mise_parses \
   && ok "冲突后配置仍可解析" || bad "冲突后配置失效"
 
 printf '\n---------------------------------------\n'
