@@ -22,7 +22,7 @@ Item {
 
   property bool opened: false
   property var switches: ({ keys: false, scroll: false, clip: false,
-                         npm: false, ghproxy: false, gtranslate: false,
+                         npm: false, ghproxy: false,
                          misemirror: false,
                          ufw: false, rules: 0, desktop: false, sharks: "classic" })
   property bool busy: false
@@ -53,19 +53,16 @@ Item {
       description: "npm registry 指向 npmmirror，装包走国内镜像", checked: switches.npm },
     { key: "ghproxy", label: "GitHub 代理",
       description: "git fetch 走 gh-proxy.org 镜像；push 仍直连 GitHub。（hosts 加速需另行一次性安装）", checked: switches.ghproxy },
-    { key: "gtranslate", label: "Google 翻译修复",
-      description: "把 translate.googleapis.com 指到当天真能返回译文的 IP，恢复浏览器网页翻译。需一次性安装。", checked: switches.gtranslate },
     { key: "misemirror", label: "mise 换源",
       description: "mise 装工具时 GitHub Releases 走 ghfast.top 镜像（实测 2.5–5 MB/s，直连常 1800s 超时）。只写 ~/.config/mise/config.toml，免授权。", checked: switches.misemirror }
   ]
 
   readonly property int enabledCount: (switches.keys ? 1 : 0) + (switches.scroll ? 1 : 0)
       + (switches.clip ? 1 : 0) + (switches.npm ? 1 : 0) + (switches.ghproxy ? 1 : 0)
-      + (switches.gtranslate ? 1 : 0)
       + (switches.misemirror ? 1 : 0)
       + (switches.ufw ? 1 : 0)
       + (switches.desktop ? 1 : 0)
-  readonly property int totalCount: 9
+  readonly property int totalCount: 8
 
   readonly property string setupSh: Qt.resolvedUrl("setup.sh").toString().replace("file://", "")
 
@@ -102,7 +99,7 @@ Item {
 
   function applyStatus(text) {
     // status 行形如：
-    // keys=1 scroll=0 clip=1 npm=1 ghproxy=1 ufw=1 rules=10 ghhosts=0 ghtimer=1 gtranslate=0 desktop=1 sharks=classic misemirror=1
+    // keys=1 scroll=0 clip=1 npm=1 ghproxy=1 ufw=1 rules=10 ghhosts=0 ghtimer=1 desktop=1 sharks=classic misemirror=1
     // 按名取值，故 setup.sh 追加字段不影响这里；未知键只是被多存一份。
     var out = String(text).trim()
     var next = {}
