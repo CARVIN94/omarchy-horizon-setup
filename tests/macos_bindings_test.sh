@@ -45,24 +45,22 @@ write 'o.bind("SUPER + RETURN", "Terminal", "foot")'
 mac_write_textedit_bindings 1 >/dev/null 2>&1
 
 eq "块标记成对出现" "$(count '^-- horizon.setup:textedit-key$')/$(count '^-- horizon.setup:textedit-key-end$')" "1/1"
-# 核心诉求：Cmd+Q 关闭窗口，且走 WM 动作而非把按键甩给应用
-grep -q 'o.bind("SUPER + Q", "Close window", hl.dsp.window.close())' "$MAC_BIND" \
-  && ok "SUPER+Q = WM 关窗（window.close）" \
-  || bad "SUPER+Q 未走 window.close"
 # 回归闸门（曾误判）：Cmd+W 在 macOS 是「关标签页/文档」，应发 Ctrl+W 给应用。
 # 一度被误改为「交还 Omarchy 原生 window.close()」，那会把关标签变成杀整个
 # 应用，属语义错误。此处锁定为 Ctrl+W。
 eq "Cmd+W 接管为发 Ctrl+W（关标签）" "$(count 'bridge_app("SUPER + W", "CTRL", "W")')" "1"
 # 且 W 绝不能绑成 WM 关窗动作
 eq "Cmd+W 不是 WM 关窗" "$(grep -c 'o.bind("SUPER + W"' "$MAC_BIND")" "0"
-eq "SUPER+Q 只注册一次" "$(count 'SUPER + Q')" "1"
-# Cmd+Q 是 WM 动作，不应出现在 bridge_app（那会变成发 Ctrl+Q）
-eq "SUPER+Q 不经 bridge_app 发送 Ctrl" "$(grep -c 'bridge_app("SUPER + Q"' "$MAC_BIND")" "0"
+# Cmd+Q 不再由本插件绑：Omarchy 4.5.0 起 tiling.lua:4 原生提供 SUPER+Q 关窗。
+# 再绑一条会让 hyprctl binds 里出现两条 Close window（实测踩过），故必须为 0。
+eq "不再自绑 SUPER+Q（交还 Omarchy 原生）" "$(count 'SUPER + Q')" "0"
+# 同理 Cmd+A：clipboard.lua:45 原生提供 SUPER+A 全选。
+eq "不再自绑 SUPER+A（交还 Omarchy 原生）" "$(count 'SUPER + A')" "0"
 
 printf '\n=== 2. 幂等：重复开启不累积 ===\n'
 for _ in 1 2 3; do mac_write_textedit_bindings 1 >/dev/null 2>&1; done
 eq "重复开启后块仍唯一" "$(count '^-- horizon.setup:textedit-key$')" "1"
-eq "SUPER+Q 仍只一条" "$(count 'SUPER + Q')" "1"
+eq "重复开启后 SUPER+Q 仍为 0 条" "$(count 'SUPER + Q')" "0"
 
 printf '\n=== 3. 关闭：块消失且不动既有绑定 ===\n'
 mac_write_textedit_bindings 0 >/dev/null 2>&1
@@ -74,15 +72,15 @@ printf '\n=== 4. 升级：旧块必须被新内容替换 ===\n'
 # 若实现成「块存在就跳过」，老用户永远拿不到修复。
 write 'o.bind("SUPER + RETURN", "Terminal", "foot")' \
       '-- horizon.setup:textedit-key' \
-      '-- 旧版本：Super+Q 被错误地当作 Ctrl+Q 发送（应为 WM 关窗）' \
+      '-- 旧版本（rev 4）：自带 SUPER+Q 关窗与 SUPER+A 全选，与上游重复' \
+      'o.bind("SUPER + Q", "Close window", hl.dsp.window.close())' \
       'bridge_app("SUPER + Q", "CTRL", "Q")' \
       '-- horizon.setup:textedit-key-end'
 mac_write_textedit_bindings 1 >/dev/null 2>&1
-eq "旧块的 Ctrl+Q 已清除" "$(count 'bridge_app("SUPER + Q"')" "0"
+eq "旧块残留的 SUPER+Q 已清除" "$(count 'SUPER + Q')" "0"
 # W 的正确语义（发 Ctrl+W）在升级后仍应存在
 eq "升级后保留 Cmd+W 发 Ctrl+W" "$(count 'bridge_app("SUPER + W", "CTRL", "W")')" "1"
-eq "新内容已写入" "$(count 'window.close()')" "$(count 'window.close()')"
-grep -q 'hl.dsp.window.close()' "$MAC_BIND" && ok "升级后 Q 走关窗动作" || bad "升级后 Q 未走关窗"
+eq "升级后不再出现 window.close()" "$(count 'window.close()')" "0"
 eq "升级后块仍唯一" "$(count '^-- horizon.setup:textedit-key$')" "1"
 eq "升级未破坏既有绑定" "$(count 'SUPER + RETURN')" "1"
 
@@ -144,7 +142,9 @@ for _, b in ipairs(binds) do
     if type(v) == "table" and v.mods == "CTRL" and v.key == "SLASH" then slashSendsCtrlSlash = true end
   end
 end
-print(hasQ and "Q_OK" or "Q_MISSING")
+-- SUPER+Q 必须**没有**被本插件注册：Omarchy 4.5.0 起 tiling.lua:4 原生提供，
+-- 再绑一条就是同键两条 Close window。
+print(hasQ and "Q_STILL_BOUND" or "Q_ABSENT")
 print(wSendsCtrlW and "W_SENDS_CTRL_W" or "W_WRONG")
 print(hasR and "R_OK" or "R_MISSING")
 print(rSendsCtrlR and "R_SENDS_CTRL_R" or "R_WRONG")
@@ -184,7 +184,7 @@ print(shiftVSendsCtrlShiftV and "SHIFT_V_SENDS_CTRL_SHIFT_V" or "SHIFT_V_WRONG")
 print("BINDING_TOTAL=" .. #binds)
 SIM
   out=$(SIM_BIND="$MAC_BIND" lua "$TMP/sim.lua" 2>&1)
-  grep -q Q_OK <<<"$out" && ok "Lua 解析通过且 Q 注册为关窗" || bad "Lua 模拟失败" "$out"
+  grep -q Q_ABSENT <<<"$out" && ok "Lua 解析通过且未自绑 SUPER+Q（交还上游）" || bad "Lua 模拟失败" "$out"
   grep -q W_SENDS_CTRL_W <<<"$out" && ok "Cmd+W 实际发送 Ctrl+W（关标签）" || bad "Cmd+W 语义错误" "$out"
   grep -q R_OK <<<"$out" && ok "SUPER+R 已注册为应用动作" || bad "SUPER+R 未注册" "$out"
   grep -q R_SENDS_CTRL_R <<<"$out" && ok "Cmd+R 实际发送 Ctrl+R（刷新）" || bad "Cmd+R 语义错误" "$out"
@@ -195,7 +195,11 @@ SIM
   grep -q BACKSPACE_SENDS_CTRL_U <<<"$out" && ok "Cmd+Backspace 实际发送 Ctrl+U（删到行首）" || bad "Cmd+Backspace 语义错误" "$out"
   grep -q SHIFT_V_SENDS_CTRL_SHIFT_V <<<"$out" && ok "Cmd+Shift+V 实际发送 Ctrl+Shift+V（纯文本粘贴）" || bad "Cmd+Shift+V 语义错误" "$out"
   total=$(grep -oE 'BINDING_TOTAL=[0-9]+' <<<"$out" | cut -d= -f2)
-  eq "本插件注册绑定总数（面板标称 21 组）" "${total:-0}" "21"
+  # 20 = 本插件 19（文本编辑 9：含 Cmd+Delete / Cmd+Slash；应用动作 10）
+  #    + 文件里既有的 SUPER+RETURN 1 条（模拟用户自己的绑定，必须被保留）。
+  # 原为 21：1.7.0 把 SUPER+Q（关窗）与 SUPER+A（全选）交还上游后减 2，
+  # 其中 SUPER+A 在另一个块里，不在本文件统计范围，故只减 Q 这一条。
+  eq "注册绑定总数（本插件 19 + 既有 1）" "${total:-0}" "20"
 else
   ok "跳过 Lua 语义断言（无 lua 解释器）"
 fi
@@ -312,19 +316,17 @@ else
   ok "跳过 Lua 语义断言（无 lua 解释器）"
 fi
 
-printf '\n=== 9. keys 就绪判定要求「kb_options + 全选 + 文本编辑 + 音量 + 截图」齐备 ===\n'
+printf '\n=== 9. keys 就绪判定要求「kb_options + 文本编辑 + 音量 + 截图」齐备 ===\n'
 kstat() { if mac_keys_on; then echo 1; else echo 0; fi; }
 kstat_of_screenshot() { if mac_screenshot_on; then echo 1; else echo 0; fi; }
 write 'o.bind("SUPER + RETURN", "Terminal", "foot")'
 eq "仅默认绑定 → 未就绪" "$(kstat)" "0"
-mac_write_selectall_binding 1 >/dev/null 2>&1
-eq "有全选仍缺文本编辑/音量 → 未就绪" "$(kstat)" "0"
 mac_write_textedit_bindings 1 >/dev/null 2>&1
 eq "缺音量块 → 未就绪（老用户需按一次开关重建）" "$(kstat)" "0"
 mac_write_media_bindings 1 >/dev/null 2>&1
 eq "缺截图块 → 未就绪" "$(kstat)" "0"
 mac_write_screenshot_binding 1 >/dev/null 2>&1
-eq "五件套齐备 → 就绪" "$(kstat)" "1"
+eq "四件套齐备 → 就绪" "$(kstat)" "1"
 mac_write_media_bindings 0 >/dev/null 2>&1
 eq "拆掉音量块 → 未就绪" "$(kstat)" "0"
 
@@ -338,7 +340,6 @@ write 'o.bind("SUPER + RETURN", "Terminal", "foot")' \
       'bridge_app("SUPER + W", "CTRL", "W")' \
       'bridge_app("SUPER + SHIFT + Z", "CTRL+SHIFT", "Z")' \
       '-- horizon.setup:textedit-key-end'
-mac_write_selectall_binding 1 >/dev/null 2>&1
 mac_write_media_bindings 1 >/dev/null 2>&1
 mac_write_screenshot_binding 1 >/dev/null 2>&1
 eq "旧内容块 → 未就绪（面板显示「关」，按一次即重建）" "$(kstat)" "0"
@@ -356,15 +357,74 @@ write 'o.bind("SUPER + RETURN", "Terminal", "foot")' \
       '-- horizon.setup:textedit-key-rev 3' \
       'bridge_app("SUPER + SHIFT + T", "CTRL+SHIFT", "T")' \
       '-- horizon.setup:textedit-key-end'
-mac_write_selectall_binding 1 >/dev/null 2>&1
 mac_write_media_bindings 1 >/dev/null 2>&1
 mac_write_screenshot_binding 1 >/dev/null 2>&1
 eq "rev 3 旧块 → 未就绪" "$(kstat)" "0"
 mac_write_textedit_bindings 1 >/dev/null 2>&1
 eq "重建后 → 就绪" "$(kstat)" "1"
-eq "重建后版本戳为 4" "$(count '^-- horizon.setup:textedit-key-rev 4$')" "1"
+eq "重建后版本戳为 5" "$(count '^-- horizon.setup:textedit-key-rev 5$')" "1"
 eq "重建后 Cmd+Delete 已写入" "$(count 'bridge("SUPER + DELETE", "CTRL", "K")')" "1"
 eq "重建后 Cmd+Shift+V 已写入" "$(count 'bridge_app("SUPER + SHIFT + V", "CTRL+SHIFT", "V")')" "1"
+
+printf '\n=== 9d. rev 4 旧块（自带 SUPER+Q / SUPER+A）必须判未就绪 ===\n'
+# 这是 1.7.0 的升级闸门：rev 4 的块内容看起来完整，但里面绑了 Omarchy 4.5.0
+# 起原生就有的 SUPER+Q 与 SUPER+A。若判定只看标记，老用户会一直挂着同键两条，
+# 且永远拿不到清理。
+write 'o.bind("SUPER + RETURN", "Terminal", "foot")' \
+      '-- horizon.setup:textedit-key' \
+      '-- horizon.setup:textedit-key-rev 4' \
+      'o.bind("SUPER + Q", "Close window", hl.dsp.window.close())' \
+      '-- horizon.setup:textedit-key-end'
+mac_write_media_bindings 1 >/dev/null 2>&1
+mac_write_screenshot_binding 1 >/dev/null 2>&1
+eq "rev 4 旧块 → 未就绪" "$(kstat)" "0"
+mac_write_textedit_bindings 1 >/dev/null 2>&1
+eq "重建后 → 就绪" "$(kstat)" "1"
+eq "重建后 SUPER+Q 已消失" "$(count 'SUPER + Q')" "0"
+
+printf '\n=== 9e. 遗留块清理：剪贴板与全选块必须被摘掉 ===\n'
+# 1.6.x 及更早版本写过这两个块。功能已交还上游，块留着就是同键两条绑定，
+# 且删了开关之后用户没有任何入口能关掉它 —— 只能由代码主动清。
+write 'o.bind("SUPER + RETURN", "Terminal", "foot")' \
+      '-- horizon.setup:clipboard-key' \
+      'o.bind("SUPER + ALT + C", "Clipboard manager", "omarchy-shell shell toggle omarchy.clipboard")' \
+      '-- horizon.setup:clipboard-key-end' \
+      '-- horizon.setup:selectall-key' \
+      'o.bind("SUPER + A", "Universal select all", function() end)' \
+      '-- horizon.setup:selectall-key-end'
+mac_drop_legacy_bindings >/dev/null 2>&1
+eq "剪贴板块已清除" "$(count 'horizon.setup:clipboard-key')" "0"
+eq "全选块已清除" "$(count 'horizon.setup:selectall-key')" "0"
+eq "SUPER+ALT+C 已消失" "$(count 'SUPER + ALT + C')" "0"
+eq "SUPER+A 已消失" "$(count 'SUPER + A')" "0"
+eq "既有绑定未被波及" "$(count 'SUPER + RETURN')" "1"
+
+# 幂等：没有残留时必须不写文件（mtime 不变），否则面板每次打开都白改一次
+# 用户的 bindings.lua 并触发一次 hyprctl reload。
+before=$(stat -c %Y.%s "$MAC_BIND")
+sleep 1.1
+mac_drop_legacy_bindings >/dev/null 2>&1
+after=$(stat -c %Y.%s "$MAC_BIND")
+eq "无残留时不动文件" "$after" "$before"
+
+printf '\n=== 9f. 只读入口不许改文件（status 曾被误挂清理）===\n'
+# 真踩过：把 mac_drop_legacy_bindings 挂进 setup.sh 的 status 里，于是面板每次
+# 打开、每次 toggle 后、以及任何跑 tests 的人，都会去改真实的
+# ~/.config/hypr/bindings.lua ——「看一眼就动人家配置」。
+# 闸门：status 前后文件内容与 mtime 都不许变。
+write 'o.bind("SUPER + RETURN", "Terminal", "foot")' \
+      '-- horizon.setup:selectall-key' \
+      'o.bind("SUPER + A", "Universal select all", function() end)' \
+      '-- horizon.setup:selectall-key-end'
+before=$(stat -c %Y.%s "$MAC_BIND")
+sleep 1.1
+MAC_BIND="$MAC_BIND" bash "$ROOT/setup.sh" status >/dev/null 2>&1
+after=$(stat -c %Y.%s "$MAC_BIND")
+eq "status 未改 bindings.lua" "$after" "$before"
+eq "status 未摘掉遗留块" "$(count 'horizon.setup:selectall-key')" "2"
+# 而显式入口必须真的清掉
+MAC_BIND="$MAC_BIND" bash "$ROOT/setup.sh" cleanup-legacy >/dev/null 2>&1
+eq "cleanup-legacy 摘掉遗留块" "$(count 'horizon.setup:selectall-key')" "0"
 
 printf '\n=== 10. 截图块：Super+Shift+X → omasnap，带回落与解绑 ===\n'
 write 'o.bind("SUPER + RETURN", "Terminal", "foot")'

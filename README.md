@@ -109,7 +109,12 @@ $P desktop                    # 桌面海洋状态（TAB 分隔行）
 $P desktop-ocean 1            # 开/关桌面海洋
 $P desktop-sharks classic,tiger   # 鲨鱼阵容（最多 6 条）
 $P desktop-ensure                # 手改配置/重启后幂等拉起桌面层
+$P cleanup-legacy                # 摘掉 1.6.x 遗留的剪贴板/全选块（打开面板时也会自动跑）
 ```
+
+> **`status` 与 `rules` / `desktop` / `zhcn` 都是只读查询**，绝不改任何文件。
+> 所有写操作都是独立子命令（`toggle` / `cleanup-legacy` / `fw-add` …），
+> 且由面板在你主动操作时触发——「看一眼」不该动你的配置。
 
 ## 面板
 
@@ -118,7 +123,7 @@ $P desktop-ensure                # 手改配置/重启后幂等拉起桌面层
 
 | Tab | 内容 | 说明 |
 | --- | --- | --- |
-| **Mac 习惯** | Mac 快捷键、自然滚动、剪贴板快捷键 | 键位、滚动与剪贴板。 |
+| **Mac 习惯** | Mac 快捷键、自然滚动 | 键位与滚动。 |
 | **环境配置** | npm 换源、GitHub 加速、mise 换源 | 包管理与网络。 |
 | **防火墙** | ufw 规则列表 + 增删 | 读写分离：读免权限，写走一次授权。 |
 | **插件汉化** | 第三方插件中文文案与 Omasnap 界面的汉化/还原 | 映射表组改文案 + Omasnap 改源码重编译，都免授权。 |
@@ -162,6 +167,29 @@ dpr 缩放、主题配色一堆妥协，效果始终与原版有差距。QtWebEn
 页面由 `127.0.0.1` 上的随机端口本地静态服务提供（ES module 在 `file://` 下会被
 CORS 拒绝），不对外暴露、不联网。多屏目前只覆盖主屏。点击穿透依据
 `input_shape_combine_region(None)`，未做真实鼠标点击的端到端注入验证。
+
+### npm 换源（中国版机器上自动让位）
+
+开关只写 `~/.npmrc` 的 `registry` 一行，指向 `https://registry.npmmirror.com`。
+
+**中国版机器上这个开关会变灰并说明原因**：`omarchy region set cn` 会写
+`/etc/environment.d/60-omarchy-region.conf`，其中含
+`NPM_CONFIG_REGISTRY=https://registry.npmmirror.com/`。npm 的配置优先级是
+**命令行 > 环境变量 > 项目 `.npmrc` > 用户 `.npmrc`**，环境变量压过 `~/.npmrc`，
+所以那时本开关写什么都没用。实测：
+
+```bash
+NPM_CONFIG_REGISTRY=https://example.com/ npm config get registry
+# → https://example.com/
+```
+
+判据是「接管文件存在且含 `NPM_CONFIG_REGISTRY`」，不是「当前进程环境里有」：
+`environment.d` 由用户级 systemd 在**登录时**读取，改完 region 不重登不会生效
+（实测本机 region 写于 14:18，而 user manager 起于 09:13，至今 env 里没有）。
+以文件为准才是持久事实——下次登录它一定生效，开关到那时必然失效。
+
+要让开关重新可用：**菜单 → 设置 → 区域 → 版本 → 全球版**（即
+`omarchy region set global`，需要一次 sudo）。状态位 `npmregion=1` 表示已被接管。
 
 ### GitHub 代理（git fetch 镜像）
 
@@ -326,12 +354,20 @@ ufw 的删除匹配有两档行为（源码 + 真机 dry-run 双向确认）：
 ## 快捷键桥接
 
 `Command` 键输出 `Super`，以下桥接把 `Super+…` 转发为 Linux 侧等价键。
-**共 21 组 Cmd 类桥接** = 文本编辑 10 组（`bridge()` 9 条 + `Cmd+A` 全选）
-+ 应用操作 11 组（`bridge_app()` 10 条 + `Cmd+Q` 关窗）；另加 3 条音量键与
-1 条截图键——**全部随「Mac 快捷键」这一个开关走**，关掉一起消失。
+**共 19 组 Cmd 类桥接** = 文本编辑 9 组（`bridge()`）+ 应用操作 10 组
+（`bridge_app()`）；另加 3 条音量键与 1 条截图键——**全部随「Mac 快捷键」
+这一个开关走**，关掉一起消失。
 数法可复现：在 `lib/macos.sh` 的 `mac_write_textedit_bindings()` 块内数
-`^bridge(`（9）+ `^bridge_app(`（10）+ `^o\.bind(` 直接绑（1，`SUPER+Q`），
-再加 `mac_write_selectall_binding()` 里的 `SUPER+A`（1）。
+`^bridge(`（9）+ `^bridge_app(`（10）。
+
+> **`Cmd+Q` 与 `Cmd+A` 不再由本插件绑**（1.7.0 起）。Omarchy 4.5.0 已原生提供
+> `SUPER+Q` = 关闭窗口（`default/hypr/bindings/tiling.lua:4`）与 `SUPER+A` = 全选
+> （`default/hypr/bindings/clipboard.lua:45`），语义与 macOS 的 `Cmd+Q` / `Cmd+A`
+> 一致。再绑一遍会让 `hyprctl binds` 里同一组合出现两条，谁生效取决于注册顺序。
+> 老用户手上由旧版本写下的 `SUPER+Q`（在文本编辑块内）与 `SUPER+A`
+> （在独立的 `selectall-key` 块内）会被自动清掉：前者随文本编辑块版本戳升到
+> rev 5 整块重建时消失，后者由 `mac_drop_legacy_bindings()` 在每次调用
+> `setup.sh` 时摘除（幂等，无残留时不动文件、不 reload）。
 
 **文本编辑（P0）**
 
@@ -343,14 +379,12 @@ ufw 的删除匹配有两档行为（源码 + 真机 dry-run 双向确认）：
 | `Cmd+Backspace` | `Ctrl+U` | 删到行首 |
 | `Cmd+Delete` | `Ctrl+K` | 删到行尾（与上行成对） |
 | `Cmd+/` | `Ctrl+/` | **注释 / 取消注释**（编辑器与 IDE 通用） |
-| `Cmd+A` | `Ctrl+A` | 全选 |
 
 **应用操作（P1）**
 
 | Mac | → Linux | 语义 |
 | --- | --- | --- |
 | `Cmd+W` | `Ctrl+W` | **关闭标签页/文档**（浏览器关标签、编辑器关文件） |
-| `Cmd+Q` | **关闭窗口** | WM 动作（`window.close`），与焦点应用无关；终端里同样成立 |
 | `Cmd+R` | `Ctrl+R` | **重新加载/刷新**（浏览器、编辑器、IM 通用） |
 | `Cmd+Shift+T` | `Ctrl+Shift+T` | **恢复刚关闭的标签页/页面**（等价于原来的 `Ctrl+Shift+T`） |
 | `Cmd+Shift+V` | `Ctrl+Shift+V` | **纯文本粘贴**（去掉格式） |
@@ -362,8 +396,10 @@ ufw 的删除匹配有两档行为（源码 + 真机 dry-run 双向确认）：
 > **`Cmd+Shift+X` 是本插件自选的组合，不是 macOS 原生键**。macOS 的系统截图是
 > `Cmd+Shift+3/4/5`，但那三个数字键被 Omarchy 的「移动窗口到工作区 N」占着
 > （`tiling.lua:22-24`），抢过来会换掉一个常用窗口动作，故改选空闲的
-> `Super+Shift+X`——它接管了 Omarchy 预装的 `Super+Shift+X`（打开 x.com），
-> `Super+Shift+Alt+X`（发帖）不受影响。落地就是 [Omasnap](#截图omasnap) 的
+> `Super+Shift+X`。它接管的是 Omarchy 按版本预装的 `Super+Shift+X` webapp 键：
+> **全球版**打开 x.com（`default/hypr/bindings/regions/global.lua:15`），
+> **中国版**打开微博（`regions/cn.lua:7`）；两种情况下 `Super+Shift+Alt+X` 都不受影响。
+> 落地就是 [Omasnap](#截图omasnap) 的
 > 标注/滚动拼接/OCR：**Omarchy 4.5.0 起默认就装 omasnap，`omarchy-capture-screenshot`
 > 现在本身就是 `exec omasnap`**（`bin/omarchy-capture-screenshot:27`）——旧那套
 > grim/slurp/tensaku 已被 `migrations/1788129995.sh` 取代。所以这个键不会
@@ -383,8 +419,8 @@ ufw 的删除匹配有两档行为（源码 + 真机 dry-run 双向确认）：
 
 > **`Cmd+W` 与 `Cmd+Q` 的分工**（对应 macOS 语义）：
 > `Cmd+W` 关**标签页/文档**，发 `Ctrl+W` 给应用；`Cmd+Q` 关**窗口/退出应用**，
-> 走 WM 的 `window.close()`。二者不可互换——把 `Cmd+W` 绑成 WM 关窗会变成
-> 「关标签却杀掉整个应用」。
+> 由 Omarchy 原生的 `SUPER+Q`（`tiling.lua:4`，WM 动作 `window.close`）承担。
+> 二者不可互换——把 `Cmd+W` 绑成 WM 关窗会变成「关标签却杀掉整个应用」。
 >
 > **终端分流**：终端里 `Ctrl+W`=删词、`Ctrl+S`=XOFF 冻结、`Ctrl+R`=反查历史
 > （reverse-i-search，macOS 同样是 Ctrl+R）——三者与各自的 Mac 语义冲突或更有价值，
@@ -394,8 +430,8 @@ ufw 的删除匹配有两档行为（源码 + 真机 dry-run 双向确认）：
 > 应用自身的标签语义，原样透传即可。
 >
 > **接管了 Omarchy 原生的 `Super+W`（关窗）**：为符合 Mac 习惯，`Super+W`
-> 被改绑为关标签。平铺 WM 下关整窗请用 `Cmd+Q`。本开关关闭时该原生绑定
-> 随 `hyprctl reload` 自动恢复。
+> 被改绑为关标签。平铺 WM 下关整窗请用 `Super+Q`（原生保留）。本开关关闭时
+> 该原生绑定随 `hyprctl reload` 自动恢复。
 >
 > **接管了 Omarchy 原生的 `Super+/`（显示器缩放放大）**：macOS 的 `Cmd+/`
 > 是注释，故该组合改发 `Ctrl+/`。缩放**缩小**仍在 `Super+Alt+/`，放大可改用
@@ -660,7 +696,7 @@ Omarchy 4.5.0 起**自带多语言**（`/usr/share/omarchy/default/i18n/<code>/`
 | 文件 | 职责 |
 | --- | --- |
 | `setup.sh` | 命令入口与状态汇总，只做调度 |
-| `lib/macos.sh` | 快捷键、自然滚动、剪贴板（读 `hyprctl` / `bindings.lua`） |
+| `lib/macos.sh` | 快捷键、自然滚动（读 `hyprctl` / `bindings.lua`） |
 | `lib/devtools.sh` | npm registry、git `insteadOf` |
 | `lib/firewall.sh` | ufw 规则的解析、校验、增删 |
 | `lib/zhcn.sh` | 映射表组的状态检测与重放（keystroke / activity-monitor） |
@@ -677,11 +713,16 @@ Omarchy 4.5.0 起**自带多语言**（`/usr/share/omarchy/default/i18n/<code>/`
 | `shark/` | 桌面海洋：原版引擎构建产物 + GTK layer-shell 桌面层，见下 |
 
 - **检测即真相**：不在内存里维护状态副本，每次都从系统/配置实读
-  （`hyprctl getoption`、标记块、`~/.npmrc`、`git config`、`/etc/ufw/user*.rules`、
+  （`hyprctl getoption`、标记块、`~/.npmrc`、`/etc/environment.d/` 的中国版
+  region 文件、`git config`、`/etc/ufw/user*.rules`、
   `~/.config/omarchy/horizon-setup.conf`）。桌面海洋的开关与阵容是唯一由本插件
   自有配置文件记录的状态，其余开关的状态都落在各自被管的系统配置里。
 - **幂等写入**：每个开关写带 `-- horizon.setup:xxx` 标记的块，重复 toggle
   只翻转块的存在性，不产生重复条目；桌面配置用同值跳过 + 原子替换。
+- **交还上游优先**：Omarchy 自身已经提供的功能（`SUPER+A` 全选、`SUPER+Q`
+  关窗、`SUPER+CTRL+V` 剪贴板面板、中国版的 npm 镜像）本插件不再重复实现；
+  删掉功能时同步清掉老用户手上写下的配置块（`mac_drop_legacy_bindings`），
+  否则「删了开关」等于把重复绑定永久留给升级上来的用户。
 - **凭据安全**：提权只针对 root 所有的 `/usr/bin/ufw`，插件自身永不提权；
   所有参数（端口/协议/来源/备注）在无权限侧按白名单校验后才下发。
 
@@ -718,8 +759,15 @@ omarchy-restart-shell
 ```bash
 # 1. 先关掉所有开关（恢复默认绑定/配置）
 P=~/.config/omarchy/plugins/horizon.setup/setup.sh
-for t in keys scroll clip npm ghproxy; do $P toggle $t; done
+for t in keys scroll npm ghproxy; do $P toggle $t; done
 # 防火墙规则请先在面板里逐条删除（或 $P fw-del …）
+
+# 1b. 若从 <= 1.6.x 升上来，检查 ~/.config/hypr/bindings.lua 里是否还有
+#     本插件早期写下的剪贴板/全选块。1.7.0 起每次调用 setup.sh 都会自动摘除，
+#     但直接删目录（没跑过 setup.sh）时它们会留下——那是两条与 Omarchy 原生
+#     重复的绑定，不会报错，只是同键两条：
+grep -n 'horizon.setup:clipboard-key\|horizon.setup:selectall-key' \
+  ~/.config/hypr/bindings.lua    # 有输出才需要手工删掉那两个块
 
 # 2. hosts 的 root 安装物（如果装过）需要手动清掉
 sudo systemctl disable --now horizon-setup-hosts.timer

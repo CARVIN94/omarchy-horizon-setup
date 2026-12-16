@@ -21,9 +21,10 @@ Item {
   id: root
 
   property bool opened: false
-  property var switches: ({ keys: false, scroll: false, clip: false,
+  property var switches: ({ keys: false, scroll: false,
                          npm: false, ghproxy: false,
                          misemirror: false,
+                         npmregion: false,
                          ufw: false, rules: 0, desktop: false, sharks: "classic" })
   property bool busy: false
   // 写配置失败时的提示（只来自 stderr）。成功则为空。
@@ -41,16 +42,20 @@ Item {
 
   readonly property var macItems: [
     { key: "keys", label: "Mac 快捷键",
-      description: "Command 键按 Ctrl 语义发键；关标签(Cmd+W)/关窗(Cmd+Q)/刷新(Cmd+R)/恢复标签(Cmd+Shift+T)/删到行尾(Cmd+Delete)/纯文本粘贴(Cmd+Shift+V)/注释(Cmd+/)、行首尾、保存等 21 组；截图 Cmd+Shift+X；音量 Super+F10/F11/F12", checked: switches.keys },
+      description: "Command 键按 Ctrl 语义发键；关标签(Cmd+W)/刷新(Cmd+R)/恢复标签(Cmd+Shift+T)/删到行尾(Cmd+Delete)/纯文本粘贴(Cmd+Shift+V)/注释(Cmd+/)、行首尾、保存等；截图 Cmd+Shift+X；音量 Super+F10/F11/F12", checked: switches.keys },
     { key: "scroll", label: "自然滚动",
       description: "滚轮方向改为「内容跟手」；鼠标与触控板都改", checked: switches.scroll },
-    { key: "clip", label: "剪贴板快捷键",
-      description: "Super+Alt+C 呼出剪贴板历史", checked: switches.clip }
   ]
 
+  // npm 开关在中国版机器上无效（registry 由 /etc/environment.d 接管，环境变量
+  // 压过 ~/.npmrc），故禁用并说明原因——留一个点得动却毫无作用的开关更糟。
   readonly property var devItems: [
     { key: "npm", label: "npm 换源",
-      description: "npm registry 指向 npmmirror，装包走国内镜像", checked: switches.npm },
+      description: switches.npmregion
+        ? "registry 已由中国版接管（环境变量 NPM_CONFIG_REGISTRY），本开关无效；要改回官方源用「菜单 → 设置 → 区域 → 版本 → 全球版」"
+        : "npm registry 指向 npmmirror，装包走国内镜像",
+      checked: switches.npm,
+      disabled: switches.npmregion === true },
     { key: "ghproxy", label: "GitHub 代理",
       description: "git fetch 走 gh-proxy.org 镜像；push 仍直连 GitHub。（hosts 加速需另行一次性安装）", checked: switches.ghproxy },
     { key: "misemirror", label: "mise 换源",
@@ -58,11 +63,11 @@ Item {
   ]
 
   readonly property int enabledCount: (switches.keys ? 1 : 0) + (switches.scroll ? 1 : 0)
-      + (switches.clip ? 1 : 0) + (switches.npm ? 1 : 0) + (switches.ghproxy ? 1 : 0)
+      + (switches.npm ? 1 : 0) + (switches.ghproxy ? 1 : 0)
       + (switches.misemirror ? 1 : 0)
       + (switches.ufw ? 1 : 0)
       + (switches.desktop ? 1 : 0)
-  readonly property int totalCount: 8
+  readonly property int totalCount: 7
 
   readonly property string setupSh: Qt.resolvedUrl("setup.sh").toString().replace("file://", "")
 
@@ -74,6 +79,12 @@ Item {
     // 手改配置文件或重启后，桌面层可能还没被拉起；开面板时幂等补一次。
     ensureProc.running = false
     ensureProc.running = true
+    // 摘掉 1.6.x 遗留的剪贴板/全选块（功能已由 Omarchy 原生提供，留着就是
+    // 同键两条）。只在这里做、不放进 status：status 是只读查询，面板每次
+    // 打开都会调它，在只读路径里改用户的 bindings.lua 是不对的。开面板本身
+    // 是用户的主动动作，且该清理幂等、无残留时不写文件不 reload。
+    legacyProc.running = false
+    legacyProc.running = true
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
 
@@ -99,7 +110,7 @@ Item {
 
   function applyStatus(text) {
     // status 行形如：
-    // keys=1 scroll=0 clip=1 npm=1 ghproxy=1 ufw=1 rules=10 ghhosts=0 ghtimer=1 desktop=1 sharks=classic misemirror=1
+    // keys=1 scroll=0 npm=1 ghproxy=1 ufw=1 rules=10 ghhosts=0 ghtimer=1 desktop=1 sharks=classic misemirror=1 npmregion=0
     // 按名取值，故 setup.sh 追加字段不影响这里；未知键只是被多存一份。
     var out = String(text).trim()
     var next = {}
@@ -125,6 +136,11 @@ Item {
   Process {
     id: ensureProc
     command: [root.setupSh, "desktop-ensure"]
+  }
+
+  Process {
+    id: legacyProc
+    command: [root.setupSh, "cleanup-legacy"]
   }
 
   Process {

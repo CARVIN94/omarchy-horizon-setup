@@ -153,9 +153,13 @@ printf '\n=== 9. setup.sh 契约 ===\n'
 line=$(HORIZON_SETUP_CONF="$HORIZON_SETUP_CONF" bash "$ROOT/setup.sh" status 2>/dev/null)
 eq "status 含 desktop 字段" "$(printf '%s' "$line" | tr ' ' '\n' | grep -c '^desktop=')" "1"
 eq "status 含 sharks 字段" "$(printf '%s' "$line" | tr ' ' '\n' | grep -c '^sharks=')" "1"
-eq "前五个字段顺序不变" \
-  "$(printf '%s' "$line" | tr ' ' '\n' | head -5 | cut -d= -f1 | tr '\n' ' ' | sed 's/ $//')" \
-  "keys scroll clip npm ghproxy"
+eq "前四个字段顺序不变" \
+  "$(printf '%s' "$line" | tr ' ' '\n' | head -4 | cut -d= -f1 | tr '\n' ' ' | sed 's/ $//')" \
+  "keys scroll npm ghproxy"
+# clip 开关在 1.7.0 删除：Omarchy 4.5.0 起自带 SUPER+CTRL+V → omarchy.clipboard，
+# 本插件再绑一条 SUPER+ALT+C 是重复功能。字段也必须消失，否则面板会去读一个
+# 永不存在的键。
+eq "clip 字段已移除" "$(printf '%s' "$line" | tr ' ' '\n' | grep -c '^clip=')" "0"
 eq "desktop 子命令输出 TAB 行" \
   "$(HORIZON_SETUP_CONF="$HORIZON_SETUP_CONF" bash "$ROOT/setup.sh" desktop 2>/dev/null | awk -F'\t' 'NF != 4 { n++ } END { print n + 0 }')" "0"
 

@@ -6,15 +6,48 @@
 DEV_NPMRC="${DEV_NPMRC:-$HOME/.npmrc}"
 DEV_NPM_MIRROR="https://registry.npmmirror.com"
 
+# Omarchy 中国版把 npm registry 写进 systemd 的用户环境变量，而不是 .npmrc。
+# 该文件由 `omarchy region set cn` 落到 /etc/environment.d/（omarchy-region-set
+# 的 `install -D ... /etc/environment.d/60-omarchy-region.conf`）。
+DEV_REGION_ENV="${DEV_REGION_ENV:-/etc/environment.d/60-omarchy-region.conf}"
+
 # GitHub 镜像前缀：git 的 insteadOf 会把 https://github.com/ 自动改写走代理。
 # 只影响 https clone/fetch；push 仍走真实 origin（镜像是只读的，push 会失败）。
 DEV_GHPROXY_KEY='url.https://gh-proxy.org/https://github.com/.insteadOf'
 
 # ---- 检测 -----------------------------------------------------------------
 
-# npm 换源：~/.npmrc 的 registry 指向 npmmirror（官方源则为关闭态）。
-dev_npm_on() {
+# 本插件自己写的那一行是否在 ~/.npmrc 里。
+dev_npm_npmrc_on() {
   [[ -f "$DEV_NPMRC" ]] && grep -q "^registry=${DEV_NPM_MIRROR}\$" "$DEV_NPMRC"
+}
+
+# 中国版是否已用环境变量接管 npm registry。
+#
+# 这决定 npm 开关还有没有意义。npm 的配置优先级是
+#   命令行 > 环境变量 > 项目 .npmrc > 用户 .npmrc
+# 实测（本机）：`NPM_CONFIG_REGISTRY=https://example.com/ npm config get registry`
+# 输出 https://example.com/ —— 环境变量压过 ~/.npmrc。所以中国版机器上，
+# 本开关读写 ~/.npmrc 改不动任何东西：面板读 .npmrc 会显示「开」，而把开关
+# 关掉对 npm 毫无影响，是个假绿灯。
+#
+# 判据取「文件存在且含 NPM_CONFIG_REGISTRY」而不是「当前进程 env 里有」：
+# environment.d 由用户级 systemd 在登录时读取，本会话未必已经加载（实测本机
+# region 文件写于 14:18，而 user manager 起于 09:13，env 里至今没有）。
+# 以文件为准才是持久事实——下次登录后它一定生效，开关到那时必然失效。
+#
+# 文件不可读（加固系统）时 grep 失败 ⇒ 判「未接管」，保守地保留开关可用。
+dev_npm_region_env_on() {
+  [[ -f "$DEV_REGION_ENV" ]] &&
+    grep -qE '^[[:space:]]*NPM_CONFIG_REGISTRY=' "$DEV_REGION_ENV"
+}
+
+# npm 换源的**有效**状态：镜像到底在不在生效，不管是谁设的。
+#
+# 两处任一成立即为真——中国版接管时镜像确实在生效，面板若因为 ~/.npmrc 干净
+# 就显示「关」，等于对着一个正在走镜像的机器说没换源。
+dev_npm_on() {
+  dev_npm_npmrc_on || dev_npm_region_env_on
 }
 
 # GitHub 加速。开关状态只看 git 配置——它是**免密且必成**的，面板点击必须
@@ -32,6 +65,14 @@ dev_ghproxy_timer_on() { hst_sys_timer_on; }
 # ---- 写入 -----------------------------------------------------------------
 
 dev_write_npm_registry() {
+  # 中国版接管时直接拒绝：写 ~/.npmrc 不会改变 npm 的实际行为，让开关「看起来
+  # 能点」比报错更糟——用户会以为改回去了。关掉要走 `omarchy region set global`。
+  if dev_npm_region_env_on; then
+    printf 'horizon.setup: npm registry 由中国版接管（%s 里的 NPM_CONFIG_REGISTRY），本开关无效。要改回官方源请运行: omarchy region set global\n' \
+      "$DEV_REGION_ENV" >&2
+    return 1
+  fi
+
   if [[ "$1" == 1 ]]; then
     touch "$DEV_NPMRC"
     if grep -q '^registry=' "$DEV_NPMRC"; then

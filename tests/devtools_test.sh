@@ -60,6 +60,10 @@ chmod +x "$TMP/bin/systemctl"
 export PATH="$TMP/bin:$PATH"
 export HST_FETCH="$TMP/hosts-src.txt"
 export HST_REFRESH_SCRIPT="$TMP/refresh.sh"
+# npm 层必须也指向临时文件：dev_write_npm_registry 会写 $HOME/.npmrc，
+# 不隔离就会改到跑测试的人自己的 registry。
+export DEV_NPMRC="$TMP/npmrc"
+export DEV_REGION_ENV="$TMP/region-env.conf"
 
 source "$ROOT/lib/hosts.sh"
 source "$ROOT/lib/devtools.sh"
@@ -253,6 +257,31 @@ grep -qF 'https://user-own-mirror.example/' "$DEV_MISE_CONF" \
 eq "未制造第二行" "$(grep -c '^"https://github.com/"' "$DEV_MISE_CONF")" "1"
 mise_parses \
   && ok "冲突后配置仍可解析" || bad "冲突后配置失效"
+
+printf '\n=== 13. npm 开关：中国版接管时必须判「已换源」且拒绝写入 ===\n'
+# 中国版把 registry 写进 /etc/environment.d（systemd 用户环境变量），而 npm 的
+# 配置优先级是 env > 用户 .npmrc。所以：
+#   ① 状态必须显示「已换源」——镜像确实在生效，哪怕 ~/.npmrc 干净；
+#   ② 写入必须被拒绝并说明——能点却毫无作用的开关比报错更糟。
+rm -f "$DEV_NPMRC" "$DEV_REGION_ENV"
+printf 'NPM_CONFIG_REGISTRY=https://registry.npmmirror.com/\n' > "$DEV_REGION_ENV"
+dev_npm_on && ok "接管时状态为「已换源」" || bad "接管时状态误判为关"
+dev_npm_region_env_on && ok "识别出中国版接管" || bad "未识别中国版接管"
+if dev_write_npm_registry 0 2>/dev/null; then bad "接管时应拒绝写入"; else ok "接管时拒绝写入"; fi
+eq "拒绝后未碰 ~/.npmrc" "$([ -f "$DEV_NPMRC" ] && echo 1 || echo 0)" "0"
+
+# 关闭接管（全球版）后开关恢复可用
+rm -f "$DEV_REGION_ENV"
+dev_npm_on && bad "无接管时状态不应为开" || ok "无接管且 .npmrc 干净 → 关"
+dev_write_npm_registry 1 >/dev/null 2>&1
+dev_npm_on && ok "全球版下开关可正常开启" || bad "全球版下开关失效"
+eq "确实写进 .npmrc" "$(grep -c '^registry=https://registry.npmmirror.com$' "$DEV_NPMRC")" "1"
+dev_write_npm_registry 0 >/dev/null 2>&1
+dev_npm_on && bad "关闭后仍判开" || ok "关闭后判关"
+
+# 接管文件存在但不含该变量（如只配了别的镜像变量）→ 不算接管，开关可用
+printf 'GOPROXY=https://goproxy.cn,direct\n' > "$DEV_REGION_ENV"
+dev_npm_region_env_on && bad "误把无关变量当作接管" || ok "无关变量不算接管"
 
 printf '\n---------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
