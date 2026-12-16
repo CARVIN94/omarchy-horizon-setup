@@ -22,10 +22,10 @@
 </p>
 
 把输入习惯调成 Mac 手感，并顺手管好包管理、网络代理、**ufw 防火墙**、
-**第三方插件汉化**与**桌面海洋**的一键面板。
+与**第三方插件汉化**的一键面板。
 所有开关**可检测、可切换、幂等**——不用再猜「刚才那条命令到底生效没」。
 
-面板是 Omarchy overlay，入口在 **菜单 → 设置**，不占顶栏；内部按用途分五个 Tab。
+面板是 Omarchy overlay，入口在 **菜单 → 设置**，不占顶栏；内部按用途分四个 Tab。
 
 ## 快速安装
 
@@ -105,21 +105,17 @@ $P toggle keys                # 开/关 Mac 快捷键
 $P toggle misemirror          # 开/关 mise 换源
 $P fw-add 3082 tcp 192.168.0.0/24 'DSH web'   # 新增放行（会弹一次授权）
 $P fw-del 3082 tcp 192.168.0.0/24 'DSH web'   # 精确删除（同样授权）
-$P desktop                    # 桌面海洋状态（TAB 分隔行）
-$P desktop-ocean 1            # 开/关桌面海洋
-$P desktop-sharks classic,tiger   # 鲨鱼阵容（最多 6 条）
-$P desktop-ensure                # 手改配置/重启后幂等拉起桌面层
 $P cleanup-legacy                # 摘掉 1.6.x 遗留的剪贴板/全选块（打开面板时也会自动跑）
 ```
 
-> **`status` 与 `rules` / `desktop` / `zhcn` 都是只读查询**，绝不改任何文件。
+> **`status` 与 `rules` / `zhcn` 都是只读查询**，绝不改任何文件。
 > 所有写操作都是独立子命令（`toggle` / `cleanup-legacy` / `fw-add` …），
 > 且由面板在你主动操作时触发——「看一眼」不该动你的配置。
 
 ## 面板
 
 **菜单 → 设置 → Horizon Setup**，overlay 窗口（`Esc` 或点空白关闭）。
-五个 Tab 按「这块配置属于谁」分组：
+四个 Tab 按「这块配置属于谁」分组：
 
 | Tab | 内容 | 说明 |
 | --- | --- | --- |
@@ -127,46 +123,8 @@ $P cleanup-legacy                # 摘掉 1.6.x 遗留的剪贴板/全选块（�
 | **环境配置** | npm 换源、GitHub 加速、mise 换源 | 包管理与网络。 |
 | **防火墙** | ufw 规则列表 + 增删 | 读写分离：读免权限，写走一次授权。 |
 | **插件汉化** | 第三方插件中文文案与 Omasnap 界面的汉化/还原 | 映射表组改文案 + Omasnap 改源码重编译，都免授权。 |
-| **桌面** | 桌面海洋（ASCII 鲨鱼群）开关与阵容 | 只写本插件自有配置，不碰 Omarchy 配置。 |
 
 头部显示 `已启用/总数` 胶囊徽章；底部在写配置时显示进行中。
-
-### 桌面海洋（ASCII 鲨鱼群）
-
-「桌面」Tab 打开后，ASCII 鲨鱼群叠在**当前主题壁纸上**：小鱼成群游动、鲨鱼追捕食，
-受惊的鱼群会一整片炸开，进食处留下红色热斑。用的是
-[stackedlol/ascii-sharks](https://github.com/stackedlol/ascii-sharks)（MIT）的
-**原版引擎**，仿真与光栅逻辑一行未动，接入层只把画布底改透明让壁纸透上来。
-
-- 配置项写在 `~/.config/omarchy/horizon-setup.conf`，与 Omarchy 自身配置分开：
-  `desktop_ocean=1` 开启，`desktop_sharks=classic,hammerhead` 指定阵容（最多 6 条，
-  第一个最大）。缺省是关。也可用 `P desktop-ocean 1` / `P desktop-sharks …` 切换。
-- 阵容只认 `classic` / `hammerhead` / `greathammer` / `tiger` / `zebra` /
-  `mako` / `thresher` / `nurse`；面板给五档预设，不做自由编辑。
-- 桌面层是独立进程（[shark/bin/shark-desktop.py](shark/bin/shark-desktop.py)）：
-  GTK + `gtk-layer-shell` 建真·layer surface，落在 **`BOTTOM` 层**，画在壁纸之上、
-  窗口之下；WebKit2 跑原版 JS。窗口与视图都透明，所以**主题壁纸直接透上来**，
-  不是纯黑底。空输入形状让点击穿透：桌面图标、右键菜单、拖拽文件都照常。
-  不能放 `BACKGROUND` 层：Omarchy shell 的 `omarchy-background` 同属该层，
-  后启动/重启 shell 会按同层顺序把海洋整块盖掉（表现为「开关是开的、进程在跑、
-  桌面却什么都没有」）。高一级既保住透底又让叠放次序与启动先后无关。
-- 开关由 `setup.sh desktop-ensure` 幂等拉起；桌面进程自己轮询配置，关掉即退出，
-  零残留、零 CPU。手改配置或重启后跑一次 `P desktop-ensure`，或打开面板即自动补。
-- `gtk-layer-shell` 从 Arch 包解包到 `~/.local/lib`，不需要 root。
-  WebKit 必须设 `WEBKIT_DISABLE_DMABUF_RENDERER=1`，否则 DMA-BUF subsurface
-  与 layer surface 组合会让 Hyprland 报 protocol error 71（本机实测）。
-
-为什么不重写进 Quickshell：试过把上游 1500 行引擎移植到 QML Canvas（软件光栅、
-无 JIT），逐格 `fillText` 只有 10fps、按行批处理勉强 30fps，还引出字形方向、
-dpr 缩放、主题配色一堆妥协，效果始终与原版有差距。QtWebEngine 在 Quickshell
-进程内又会因 QCoreApplication 冲突直接崩。原版引擎 + 独立 WebKit 进程是唯一能
-同时拿到「原版效果」「真桌面层」「壁纸透底」的组合，详见
-[shark/README.md](shark/README.md)。
-
-已知天花板：常驻一个 WebKit 渲染进程，内存/CPU 开销高于纯静态壁纸，不需要时关掉。
-页面由 `127.0.0.1` 上的随机端口本地静态服务提供（ES module 在 `file://` 下会被
-CORS 拒绝），不对外暴露、不联网。多屏目前只覆盖主屏。点击穿透依据
-`input_shape_combine_region(None)`，未做真实鼠标点击的端到端注入验证。
 
 ### npm 换源（中国版机器上自动让位）
 
@@ -703,22 +661,18 @@ Omarchy 4.5.0 起**自带多语言**（`/usr/share/omarchy/default/i18n/<code>/`
 | `lib/apply-zh.py` | 映射表应用器：`check` / `apply` / `revert`，失配整体拒绝 |
 | `lib/zh-maps/*.json` | 映射表资产：精确片段 + 期望次数 + group 归属（随插件分发） |
 | `lib/omasnapzh.sh` | Omasnap 汉化：状态检测、改源码重编译、装回上游原版 |
-| `lib/desktop.sh` | 桌面海洋的开关与阵容（本插件自有 `horizon-setup.conf`） |
 | `Panel.qml` | overlay 容器、Tab 栏、状态徽章 |
 | `ToggleList.qml` | 一组开关的展示壳 |
 | `FirewallTab.qml` | 防火墙 Tab（表单 + 规则列表） |
 | `ZhcnTab.qml` | 插件汉化 Tab（两层列表 + 应用/还原） |
-| `DesktopTab.qml` | 桌面 Tab（海洋开关 + 阵容预设） |
 | `RuleList.qml` | 规则列表展示（纯展示，不自带滚动） |
-| `shark/` | 桌面海洋：原版引擎构建产物 + GTK layer-shell 桌面层，见下 |
 
 - **检测即真相**：不在内存里维护状态副本，每次都从系统/配置实读
   （`hyprctl getoption`、标记块、`~/.npmrc`、`/etc/environment.d/` 的中国版
-  region 文件、`git config`、`/etc/ufw/user*.rules`、
-  `~/.config/omarchy/horizon-setup.conf`）。桌面海洋的开关与阵容是唯一由本插件
-  自有配置文件记录的状态，其余开关的状态都落在各自被管的系统配置里。
+  region 文件、`git config`、`/etc/ufw/user*.rules`）。本插件**没有自有状态文件**，
+  每个开关的状态都落在它实际管的那个系统配置里。
 - **幂等写入**：每个开关写带 `-- horizon.setup:xxx` 标记的块，重复 toggle
-  只翻转块的存在性，不产生重复条目；桌面配置用同值跳过 + 原子替换。
+  只翻转块的存在性，不产生重复条目。
 - **交还上游优先**：Omarchy 自身已经提供的功能（`SUPER+A` 全选、`SUPER+Q`
   关窗、`SUPER+CTRL+V` 剪贴板面板、中国版的 npm 镜像）本插件不再重复实现；
   删掉功能时同步清掉老用户手上写下的配置块（`mac_drop_legacy_bindings`），
@@ -733,7 +687,6 @@ bash tests/firewall_test.sh     # 防火墙层，用 fixture + 桩件，不碰�
 bash tests/hosts_test.sh        # GitHub hosts 层
 bash tests/zhcn_test.sh         # 插件汉化映射表组（幂等、fail-closed、分组聚合）
 bash tests/omasnap_zh_test.sh   # Omasnap 汉化层（词表 fail-closed、状态四态）
-bash tests/desktop_test.sh      # 桌面海洋配置层（缺省、幂等、白名单、原子写）
 ```
 
 `tests/fixtures/` 是真实机器规则的快照；`tests/fake/` 是 `pkexec`/`ufw` 桩件，
