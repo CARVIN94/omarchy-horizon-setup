@@ -8,12 +8,11 @@ import qs.Ui
 // Horizon Setup 配置面板：全屏 overlay 居中小卡（与剪贴板同形态），
 // 不占顶栏。呼出：omarchy-shell shell toggle horizon.setup（菜单/快捷键）。
 //
-// 五个 Tab 按「这块配置属于谁」分组，而不是按实现方式：
+// 四个 Tab 按「这块配置属于谁」分组，而不是按实现方式：
 //   Mac 习惯   —— 与 macOS 肌肉记忆直接相关
 //   环境配置   —— npm / GitHub / mise，与 Mac 习惯无关
 //   防火墙     —— ufw 规则（读写分离：读免权限，写走 pkexec 授权）
 //   插件汉化   —— 第三方插件映射表重放 + Omasnap 改源码重编译（都写用户态目录，免权限）
-//   桌面       —— 桌面海洋（ASCII 鲨鱼群）：开关与阵容，只写本插件自有配置
 //
 // 检测/写盘逻辑全部在 setup.sh 与 lib/*.sh，本文件只是展示壳，
 // 不持有任何状态副本。
@@ -25,7 +24,7 @@ Item {
                          npm: false, ghproxy: false,
                          misemirror: false,
                          npmregion: false,
-                         ufw: false, rules: 0, desktop: false, sharks: "classic" })
+                         ufw: false, rules: 0 })
   property bool busy: false
   // 写配置失败时的提示（只来自 stderr）。成功则为空。
   // 下方状态栏优先展示它 —— 否则失败时面板没有任何反馈。
@@ -36,8 +35,7 @@ Item {
     { value: "mac", label: "Mac 习惯" },
     { value: "dev", label: "环境配置" },
     { value: "lan", label: "防火墙" },
-    { value: "zh", label: "插件汉化" },
-    { value: "desk", label: "桌面" }
+    { value: "zh", label: "插件汉化" }
   ]
 
   readonly property var macItems: [
@@ -66,8 +64,7 @@ Item {
       + (switches.npm ? 1 : 0) + (switches.ghproxy ? 1 : 0)
       + (switches.misemirror ? 1 : 0)
       + (switches.ufw ? 1 : 0)
-      + (switches.desktop ? 1 : 0)
-  readonly property int totalCount: 7
+  readonly property int totalCount: 6
 
   readonly property string setupSh: Qt.resolvedUrl("setup.sh").toString().replace("file://", "")
 
@@ -76,9 +73,6 @@ Item {
   function open(payloadJson) {
     root.opened = true
     root.refresh()
-    // 手改配置文件或重启后，桌面层可能还没被拉起；开面板时幂等补一次。
-    ensureProc.running = false
-    ensureProc.running = true
     // 摘掉 1.6.x 遗留的剪贴板/全选块（功能已由 Omarchy 原生提供，留着就是
     // 同键两条）。只在这里做、不放进 status：status 是只读查询，面板每次
     // 打开都会调它，在只读路径里改用户的 bindings.lua 是不对的。开面板本身
@@ -110,7 +104,7 @@ Item {
 
   function applyStatus(text) {
     // status 行形如：
-    // keys=1 scroll=0 npm=1 ghproxy=1 ufw=1 rules=10 ghhosts=0 ghtimer=1 desktop=1 sharks=classic misemirror=1 npmregion=0
+    // keys=1 scroll=0 npm=1 ghproxy=1 ufw=1 rules=10 ghhosts=0 ghtimer=1 misemirror=1 npmregion=0
     // 按名取值，故 setup.sh 追加字段不影响这里；未知键只是被多存一份。
     var out = String(text).trim()
     var next = {}
@@ -131,11 +125,6 @@ Item {
       waitForEnd: true
       onStreamFinished: root.applyStatus(text)
     }
-  }
-
-  Process {
-    id: ensureProc
-    command: [root.setupSh, "desktop-ensure"]
   }
 
   Process {
@@ -272,7 +261,7 @@ Item {
 
               Text {
                 textFormat: Text.PlainText
-                text: "Omarchy · 输入习惯 · 工具链 · 防火墙 · 汉化 · 桌面"
+                text: "Omarchy · 输入习惯 · 工具链 · 防火墙 · 汉化"
                 color: Qt.darker(root.foreground, 1.5)
                 font.family: Style.font.menuFamily
                 font.pixelSize: Style.font.caption
@@ -328,7 +317,6 @@ Item {
             implicitHeight: {
               if (root.activeTab === "lan") return lanTab.implicitHeight
               if (root.activeTab === "zh") return zhTab.implicitHeight
-              if (root.activeTab === "desk") return deskTab.implicitHeight
               return Math.max(macList.implicitHeight, devList.implicitHeight)
             }
 
@@ -336,7 +324,7 @@ Item {
               id: macList
               width: parent.width
               visible: root.activeTab === "mac"
-              title: "键位、滚动与剪贴板"
+              title: "键位与滚动"
               items: root.macItems
               busy: root.busy
               foreground: root.foreground
@@ -381,17 +369,6 @@ Item {
               onBusyFinished: root.busy = false
             }
 
-            DesktopTab {
-              id: deskTab
-              width: parent.width
-              height: implicitHeight
-              visible: root.activeTab === "desk"
-              // 同上：busy 只上报，不在此写 root.busy。
-              externalBusy: root.busy
-              foreground: root.foreground
-              onBusyStarted: root.busy = true
-              onBusyFinished: root.busy = false
-            }
           }
 
           PanelSeparator {

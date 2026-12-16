@@ -12,7 +12,6 @@
 #   lib/firewall.sh 防火墙：ufw 规则的读取与增删（读免权限，写走 pkexec）
 #   lib/zhcn.sh     插件汉化：第三方插件显示文案的状态检测与重放
 #   lib/omasnapzh.sh Omasnap 汉化：源码打词表 + 重编译（上游无 i18n，只能改源码）
-#   lib/desktop.sh  桌面海洋：鲨鱼群开关与阵容（本插件自有配置文件，不碰 Omarchy 配置）
 #
 # 用法:
 #   setup.sh status
@@ -28,10 +27,6 @@
 #   setup.sh omasnap-zh-revert         # 装回上游原版
 #   setup.sh fw-add <port> <proto> <src> <comment> [action]
 #   setup.sh fw-del <port> <proto> <src> <comment> [action]
-#   setup.sh desktop                   # 桌面海洋状态（TAB 分隔行）
-#   setup.sh desktop-ocean <0|1>       # 桌面海洋开关
-#   setup.sh desktop-sharks <csv>      # 鲨鱼阵容（逗号分隔，最多 6 条）
-#   setup.sh desktop-ensure            # 幂等拉起桌面层（开机/手改配置后补一次）
 #   setup.sh cleanup-legacy            # 摘掉 1.6.x 遗留的剪贴板/全选块（只写 bindings.lua）
 set -euo pipefail
 
@@ -48,8 +43,6 @@ source "$HERE/lib/firewall.sh"
 source "$HERE/lib/zhcn.sh"
 # shellcheck source=lib/omasnapzh.sh
 source "$HERE/lib/omasnapzh.sh"
-# shellcheck source=lib/desktop.sh
-source "$HERE/lib/desktop.sh"
 
 mac_ensure_hypr_env
 
@@ -58,12 +51,11 @@ b() { if "$1"; then echo 1; else echo 0; fi; }
 status() {
   # 面板按名取值，故字段位置不影响消费者；但既有脚本（tests/）断言过前缀
   # 顺序，改动这里要同步 tests 的契约行。
-  printf 'keys=%s scroll=%s npm=%s ghproxy=%s ufw=%s rules=%s ghhosts=%s ghtimer=%s desktop=%s sharks=%s misemirror=%s npmregion=%s\n' \
+  printf 'keys=%s scroll=%s npm=%s ghproxy=%s ufw=%s rules=%s ghhosts=%s ghtimer=%s misemirror=%s npmregion=%s\n' \
     "$(b mac_keys_on)" "$(b mac_scroll_on)" \
     "$(b dev_npm_on)" "$(b dev_ghproxy_on)" \
     "$(b fw_enabled)" "$(fw_list_merged | wc -l)" \
     "$(b hst_on)" "$(b hst_sys_timer_on)" \
-    "$(b desktop_ocean_on)" "$(desktop_sharks)" \
     "$(b dev_mise_on)" "$(b dev_npm_region_env_on)"
 }
 
@@ -128,10 +120,6 @@ usage:
   setup.sh omasnap-zh
   setup.sh omasnap-zh-install
   setup.sh omasnap-zh-revert
-  setup.sh desktop
-  setup.sh desktop-ocean <0|1>
-  setup.sh desktop-sharks <classic,hammerhead,zebra,tiger,greathammer,mako,thresher,nurse>
-  setup.sh desktop-ensure
   setup.sh cleanup-legacy
 USAGE
 }
@@ -195,13 +183,6 @@ main() {
       omasnapzh_revert || true
       omasnapzh_row
       ;;
-    desktop)
-      # 与 rules/zhcn 同为只读清单（TAB 分隔行）。
-      desktop_rows
-      ;;
-    desktop-ensure)
-      desktop_ensure_running
-      ;;
     cleanup-legacy)
       # 摘掉 1.6.x 及更早版本写下的剪贴板/全选块。它们对应的功能 Omarchy
       # 4.5.0 起已原生提供，留着就是同键两条绑定。
@@ -211,16 +192,6 @@ main() {
       # 测试跑一次也会把真机文件改掉（真发生过）。改文件只能由明确的写操作
       # 或用户主动点开面板触发。
       mac_drop_legacy_bindings
-      ;;
-    desktop-ocean)
-      [ -n "${2:-}" ] || { usage; exit 2; }
-      desktop_write_ocean "$2"
-      desktop_rows
-      ;;
-    desktop-sharks)
-      [ -n "${2:-}" ] || { usage; exit 2; }
-      desktop_write_sharks "$2"
-      desktop_rows
       ;;
     *)
       usage
