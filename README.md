@@ -105,7 +105,7 @@ $P toggle keys                # 开/关 Mac 快捷键
 $P toggle misemirror          # 开/关 mise 换源
 $P fw-add 3082 tcp 192.168.0.0/24 'DSH web'   # 新增放行（会弹一次授权）
 $P fw-del 3082 tcp 192.168.0.0/24 'DSH web'   # 精确删除（同样授权）
-$P cleanup-legacy                # 摘掉 1.6.x 遗留的剪贴板/全选块（打开面板时也会自动跑）
+$P cleanup-legacy                # 摘掉 1.6.x 遗留的全选块（打开面板时也会自动跑）
 ```
 
 > **`status` 与 `rules` / `zhcn` 都是只读查询**，绝不改任何文件。
@@ -119,7 +119,7 @@ $P cleanup-legacy                # 摘掉 1.6.x 遗留的剪贴板/全选块（�
 
 | Tab | 内容 | 说明 |
 | --- | --- | --- |
-| **Mac 习惯** | Mac 快捷键、自然滚动 | 键位与滚动。 |
+| **Mac 习惯** | Mac 快捷键、自然滚动、剪贴板快捷键 | 键位、滚动与剪贴板。 |
 | **环境配置** | npm 换源、GitHub 加速、mise 换源 | 包管理与网络。 |
 | **防火墙** | ufw 规则列表 + 增删 | 读写分离：读免权限，写走一次授权。 |
 | **插件汉化** | 第三方插件中文文案与 Omasnap 界面的汉化/还原 | 映射表组改文案 + Omasnap 改源码重编译，都免授权。 |
@@ -326,6 +326,27 @@ ufw 的删除匹配有两档行为（源码 + 真机 dry-run 双向确认）：
 > （在独立的 `selectall-key` 块内）会被自动清掉：前者随文本编辑块版本戳升到
 > rev 5 整块重建时消失，后者由 `mac_drop_legacy_bindings()` 在每次调用
 > `setup.sh` 时摘除（幂等，无残留时不动文件、不 reload）。
+
+### 剪贴板快捷键（独立开关）
+
+`Super+Alt+C` 呼出剪贴板历史面板（`omarchy.clipboard`）。这是**本插件自定的
+键位**，不属于「Mac 快捷键」那个开关，面板里单独一项。
+
+> **与上游的 `Super+Ctrl+V` 并存，不冲突。** Omarchy 4.5.0 起
+> `default/hypr/bindings/clipboard.lua:51` 把 `Super+Ctrl+V` 绑到同一个面板。
+> 两个**不同键位**指向同一动作是合法的——`hyprctl binds` 里是两条不同的组合，
+> 不存在「谁覆盖谁」。所以别因为「上游也有剪贴板面板」就把这个键位删掉。
+
+写进 `bindings.lua` 的形式是官方的 `{ panel = ... }`：
+
+```lua
+o.bind("SUPER + ALT + C", "Clipboard manager", { panel = "omarchy.clipboard" })
+```
+
+`helpers.lua:115-116` 会把它翻成 `omarchy-shell shell toggle omarchy.clipboard`，
+同时把描述写进快捷键菜单。裸命令字符串（`"...shell toggle omarchy.clipboard"`）
+也能工作，但在菜单里只会显示成一条不可读的 exec，故 1.9.0 起统一改成前者；
+老用户手上的旧块会被整块替换（不是「块在就跳过」）。
 
 **文本编辑（P0）**
 
@@ -674,7 +695,7 @@ Omarchy 4.5.0 起**自带多语言**（`/usr/share/omarchy/default/i18n/<code>/`
 - **幂等写入**：每个开关写带 `-- horizon.setup:xxx` 标记的块，重复 toggle
   只翻转块的存在性，不产生重复条目。
 - **交还上游优先**：Omarchy 自身已经提供的功能（`SUPER+A` 全选、`SUPER+Q`
-  关窗、`SUPER+CTRL+V` 剪贴板面板、中国版的 npm 镜像）本插件不再重复实现；
+  关窗、中国版的 npm 镜像）本插件不再重复实现；
   删掉功能时同步清掉老用户手上写下的配置块（`mac_drop_legacy_bindings`），
   否则「删了开关」等于把重复绑定永久留给升级上来的用户。
 - **凭据安全**：提权只针对 root 所有的 `/usr/bin/ufw`，插件自身永不提权；
@@ -716,11 +737,11 @@ for t in keys scroll npm ghproxy; do $P toggle $t; done
 # 防火墙规则请先在面板里逐条删除（或 $P fw-del …）
 
 # 1b. 若从 <= 1.6.x 升上来，检查 ~/.config/hypr/bindings.lua 里是否还有
-#     本插件早期写下的剪贴板/全选块。1.7.0 起每次调用 setup.sh 都会自动摘除，
+#     本插件早期写下的全选块。每次调用 setup.sh 都会自动摘除，
 #     但直接删目录（没跑过 setup.sh）时它们会留下——那是两条与 Omarchy 原生
 #     重复的绑定，不会报错，只是同键两条：
-grep -n 'horizon.setup:clipboard-key\|horizon.setup:selectall-key' \
-  ~/.config/hypr/bindings.lua    # 有输出才需要手工删掉那两个块
+grep -n 'horizon.setup:selectall-key' \
+  ~/.config/hypr/bindings.lua    # 有输出才需要手工删掉那个块
 
 # 2. hosts 的 root 安装物（如果装过）需要手动清掉
 sudo systemctl disable --now horizon-setup-hosts.timer
