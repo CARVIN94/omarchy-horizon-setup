@@ -8,7 +8,7 @@ Item {
   id: root
 
   property string title: ""
-  property var items: []          // [{ key, label, description, checked }]
+  property var items: []          // [{ key, label, description, checked, disabled? }]
   property bool busy: false
   property color foreground: Color.menu.text
   property string fontFamily: Style.font.menuFamily
@@ -39,7 +39,9 @@ Item {
         label: modelData.label
         description: modelData.description
         checked: modelData.checked === true
-        enabled: !root.busy
+        // disabled 是「这项功能在当前机器上被别的机制接管」，与 busy 的
+        // 「正在写入」不是一回事：前者是持久事实，后者是瞬时状态。
+        enabled: !root.busy && modelData.disabled !== true
         foreground: root.foreground
         fontFamily: root.fontFamily
         onClicked: root.toggled(modelData.key)

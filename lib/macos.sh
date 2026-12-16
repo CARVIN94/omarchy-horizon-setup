@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# horizon.setup — Mac 习惯相关开关：快捷键桥接、自然滚动、剪贴板快捷键。
+# horizon.setup — Mac 习惯相关开关：快捷键桥接与自然滚动。
 #
 # 检测即真相：不维护状态文件，三态全部从系统/配置实读；配置用带标记的
 # 管理块（marker block）幂等管理，toggle 先删旧块再按当前状态重建。
@@ -27,6 +27,9 @@ mac_ensure_hypr_env() {
 # 注意两标记行是彼此的前缀，所有 sed 范围都必须行首/行尾锚定。
 MSTART='-- horizon.setup:macos-keys'
 MEND='-- horizon.setup:macos-keys-end'
+# 1.6.x 及更早版本写过的两个块。它们对应的功能已由 Omarchy 4.5.0 起自带
+# （见 mac_drop_legacy_bindings），块本身必须被摘掉，否则老用户身上会留下
+# 与上游重复的绑定——SUPER+A / SUPER+ALT+C 各两条，谁生效取决于注册顺序。
 CSTART='-- horizon.setup:clipboard-key'
 CEND='-- horizon.setup:clipboard-key-end'
 ASTART='-- horizon.setup:selectall-key'
@@ -35,7 +38,10 @@ TSTART='-- horizon.setup:textedit-key'
 TEND='-- horizon.setup:textedit-key-end'
 # 文本编辑块的内容版本。改块内容（增删任何一行桥接）都要提这个数字，
 # 否则老用户手上的旧块仍判「就绪」，永远拿不到新桥接。见 mac_textedit_on。
-TREV='-- horizon.setup:textedit-key-rev 4'
+# rev 5：删掉本插件自绑的 SUPER+Q 与 SUPER+A——Omarchy 4.5.0 起原生提供
+# （tiling.lua:4 的 Close window、clipboard.lua:45 的 Select all），再绑一遍
+# 就是同键两条。
+TREV='-- horizon.setup:textedit-key-rev 5'
 VSTART='-- horizon.setup:media-key'
 VEND='-- horizon.setup:media-key-end'
 SSTART='-- horizon.setup:screenshot-key'
@@ -48,7 +54,6 @@ SREV='-- horizon.setup:screenshot-key-rev 1'
 
 mac_bool_on() { hyprctl getoption "$1" 2>/dev/null | grep -q '^bool: true'; }
 
-mac_selectall_on() { grep -q "^${ASTART}\$" "$MAC_BIND"; }
 # 文本编辑块不能只看起始标记：块是用户上次开启时写下的，标记在而内容旧时若判
 # 「就绪」，面板会显示「开」，新加的桥接（如 Cmd+Shift+T）永远发不到老用户手里。
 # 故块内带一行版本号，判定要求版本号匹配；**改动块内容就必须同步提版本**，
@@ -57,7 +62,6 @@ mac_textedit_on() {
   # TREV 本身以 `--` 开头，必须用 `--` 终止选项解析，否则 grep 报 unrecognized option。
   grep -q "^${TSTART}\$" "$MAC_BIND" && grep -qxF -- "${TREV}" "$MAC_BIND"
 }
-mac_clip_on()      { grep -q "^${CSTART}\$" "$MAC_BIND"; }
 mac_media_on()     { grep -q "^${VSTART}\$" "$MAC_BIND"; }
 # 截图块同样要求版本号匹配，理由与 textedit 一致：块在而内容旧时不能判就绪。
 mac_screenshot_on() {
@@ -65,13 +69,13 @@ mac_screenshot_on() {
 }
 
 # Mac 快捷键：物理 Ctrl|Win|Alt 变 Ctrl|Option|Command（只需 Win↔Alt 交换），
-# 且全选、文本编辑 P0 桥接、音量三键、截图键都存在——同属 keys 开关，缺一
-# 不算就绪。必须含 media/screenshot：老用户 keys=开 但块是旧内容时就绪判定
-# 转假 ⇒ 面板显示「关」，按一次开关即整套重建，自愈而非静默缺功能。
+# 且文本编辑 P0 桥接、音量三键、截图键都存在——同属 keys 开关，缺一不算就绪。
+# 必须含 media/screenshot：老用户 keys=开 但块是旧内容时就绪判定转假 ⇒ 面板
+# 显示「关」，按一次开关即整套重建，自愈而非静默缺功能。
 mac_keys_on() {
   local v
   v=$(hyprctl getoption input:kb_options 2>/dev/null | sed -n 's/^str: //p')
-  [[ "$v" == *"$MAC_KEYS_OPT"* ]] && mac_selectall_on && mac_textedit_on \
+  [[ "$v" == *"$MAC_KEYS_OPT"* ]] && mac_textedit_on \
     && mac_media_on && mac_screenshot_on
 }
 
@@ -121,40 +125,22 @@ mac_write_input_block() { # $1=keys  $2=scroll
 
 mac_reload() { hyprctl reload >/dev/null; sleep 0.3; }
 
-mac_write_clip_binding() {
-  if [[ "$1" == 1 ]]; then
-    grep -q "^${CSTART}\$" "$MAC_BIND" || {
-      printf '\n%s\no.bind("SUPER + ALT + C", "Clipboard manager", "omarchy-shell shell toggle omarchy.clipboard")\n%s\n' \
-        "$CSTART" "$CEND" >> "$MAC_BIND"
-    }
-  else
-    sed -i.bak "/^${CSTART}\$/,/^${CEND}\$/d" "$MAC_BIND" && rm -f "$MAC_BIND.bak"
-  fi
-  mac_reload
-}
-
-# 通用全选桥接。复用 Omarchy 自带 send_shortcut_once 思路：down/up 分开发，
-# 避免合成键状态卡住（Hyprland send_shortcut 的已知问题）。
-# 骨架由 bindings.lua 提供不了（它是独立加载的 chunk），这里自带最小实现。
-mac_write_selectall_binding() {
-  if [[ "$1" == 1 ]]; then
-    grep -q "^${ASTART}\$" "$MAC_BIND" || {
-      cat >> "$MAC_BIND" <<'LUAEOF'
-
--- horizon.setup:selectall-key
--- Super+A → Ctrl+A（Mac Command=Super，Linux 全选=Ctrl+A 的桥接）。
-o.bind("SUPER + A", "Universal select all", function()
-  hl.dispatch(hl.dsp.send_key_state({ mods = "CTRL", key = "A", state = "down" }))
-  hl.timer(function()
-    hl.dispatch(hl.dsp.send_key_state({ mods = "CTRL", key = "A", state = "up" }))
-  end, { timeout = 50, type = "oneshot" })
-end)
--- horizon.setup:selectall-key-end
-LUAEOF
-    }
-  else
-    sed -i.bak "/^${ASTART}\$/,/^${AEND}\$/d" "$MAC_BIND" && rm -f "$MAC_BIND.bak"
-  fi
+# 摘掉 1.6.x 及更早版本写下的两个块：剪贴板快捷键与全选桥接。
+#
+# 这两项在 Omarchy 4.5.0 起由上游原生提供：
+#   default/hypr/bindings/clipboard.lua:45  SUPER+A → Select all
+#   default/hypr/bindings/clipboard.lua:51  SUPER+CTRL+V → omarchy.clipboard 面板
+# 插件当年补它们时上游还是 4.4.x（v4.4.0 没有 clipboard.lua）。留着就变成
+# 同键两条绑定，实测 hyprctl binds 里 ('64','A') 有两条、谁生效取决于注册
+# 顺序。故本插件不再写这两块，且**必须主动清掉老用户手上的残留**——没有
+# 开关能关掉一个已经删掉的功能，只删代码等于把重复绑定永久留给老用户。
+#
+# 幂等：没有残留就不写文件、不 reload（面板每次打开都会调一次）。
+mac_drop_legacy_bindings() {
+  [[ -f "$MAC_BIND" ]] || return 0
+  grep -qE "^(${CSTART}|${ASTART})\$" "$MAC_BIND" || return 0
+  sed -i.bak "/^${CSTART}\$/,/^${CEND}\$/d;/^${ASTART}\$/,/^${AEND}\$/d" "$MAC_BIND" \
+    && rm -f "$MAC_BIND.bak"
   mac_reload
 }
 
@@ -183,13 +169,14 @@ mac_write_textedit_bindings() {
 --   Command+Backspace  → Ctrl+U          删到行首
 --   Command+Slash       → Ctrl+Slash      注释/取消注释
 --   Command+W          → Ctrl+W          关标签页/文档
---   Command+Q          → 关闭窗口（WM 动作，见下）
 --   Command+R                    → Ctrl+R          重新加载/刷新
 --   Command+N/S/O/F/Z            → Ctrl+N/S/O/F/Z（新建/保存/打开/查找/撤销）
 --   Command+Shift+Z              → Ctrl+Shift+Z（重做）
 --   Command+Shift+T              → Ctrl+Shift+T（恢复刚关闭的标签页/页面）
 --   Command+Delete               → Ctrl+K          删到行尾
 --   Command+Shift+V              → Ctrl+Shift+V     纯文本粘贴
+-- Command+Q / Command+A 不在此列：Omarchy 4.5.0 起原生提供（SUPER+Q 关窗、
+-- SUPER+A 全选），重复绑定会让同键出现两条，故交还上游。
 -- 依赖 hl.unbind 接管 Omarchy 占用的组合（全屏、scratchpad、pop window 等）；
 -- 关闭本开关时块被删，默认绑定由 hyprctl reload 自动恢复。
 local function send_once(mods, key)
@@ -219,27 +206,27 @@ bridge("SUPER + DELETE", "CTRL", "K")
 -- Linux 侧对应 Ctrl+/（GTK/VS Code/JetBrains/Neovim 皆然）。
 -- hl.unbind 接管 Omarchy 原生的 SUPER+SLASH=显示器缩放放大；平铺 WM 下
 -- 调显示器缩放请改用菜单里的显示器面板，或 SUPER+ALT+SLASH（缩小仍在）。
--- 注意 Cmd+Q 已经占了 WM 关窗，本条是发按键而非 WM 动作，与它分工不同。
 bridge("SUPER + SLASH", "CTRL", "SLASH")
 
 -- Command+W = 关闭标签页/文档（浏览器关标签、编辑器关文件）。
 -- macOS 的 Cmd+W 就是这个语义，对应 Linux 应用的 Ctrl+W，与窗口无关；
 -- 因此必须**发 Ctrl+W 给应用**，而不能绑成 WM 的关窗动作（后者会把
 -- 「关标签」变成「杀掉整个应用」）。它由下面的 bridge_app 注册。
--- 这会接管 Omarchy 原生的 SUPER+W=关窗：平铺 WM 下关整窗请用 Command+Q。
+-- 这会接管 Omarchy 原生的 SUPER+W=关窗：平铺 WM 下关整窗请用原生 SUPER+Q
+-- （Omarchy 4.5.0 起 tiling.lua:3-4 同时给了 SUPER+W 与 SUPER+Q 关窗）。
 -- 注意：这正是本插件早期的既有行为（Cmd+W→Ctrl+W），后被误改为
 -- 「交还原生关窗」，属误判，已恢复。
 
--- Command+Q = 退出应用/关闭窗口。macOS 里 Cmd+Q 是退出，这里用 WM 的
--- window.close() 实现——它是应用级动作而非标签级，与焦点应用无关，
--- 终端里同样成立（终端里 Ctrl+Q 是 XOFF 恢复，不能用来发按键）。
-o.bind("SUPER + Q", "Close window", hl.dsp.window.close())
-
+-- Command+Q 不在这里绑：Omarchy 原生就有 SUPER+Q = Close window
+-- （default/hypr/bindings/tiling.lua:4）。再绑一条是同键两条，hyprctl binds
+-- 里能同时看到两条 Close window。Cmd+W 接管了 SUPER+W 之后，SUPER+Q 正是
+-- 用户剩下的关窗键，语义与 macOS 的 Cmd+Q 也一致，交还上游即可。
+--
 -- 应用通用操作（P1）：Command+字母 直通 Ctrl+字母，Linux/GTK 应用原生语义。
 -- 终端分流：终端里 Ctrl+W=删词、Ctrl+S=XOFF 冻结，都与保存/关标签语义
 -- 冲突，故终端焦点时 W/S 不桥接（保留终端原生行为）——与 Omarchy
 -- 剪贴板绑定同法。
--- Q 不在列：它走上面的 window.close()，是 WM 动作，不需要分流。
+-- Q 不在列：它由 Omarchy 原生绑定负责，是 WM 动作，不需要分流。
 local function active_is_terminal()
   local w = hl.get_active_window()
   if not w then return false end

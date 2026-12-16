@@ -6,7 +6,7 @@
 # 开关当前状态重建，reload 后复读校验。
 #
 # 分层：
-#   lib/macos.sh    Mac 习惯：快捷键桥接、自然滚动、剪贴板
+#   lib/macos.sh    Mac 习惯：快捷键桥接、自然滚动
 #   lib/hosts.sh    GitHub hosts 改写 + 每日定时（读免权限，装一次 sudo，运行走 systemctl）
 #   lib/devtools.sh 开发环境：npm 换源、GitHub 代理（与 hosts 耦合）
 #   lib/firewall.sh 防火墙：ufw 规则的读取与增删（读免权限，写走 pkexec）
@@ -16,7 +16,7 @@
 #
 # 用法:
 #   setup.sh status
-#   setup.sh toggle keys|scroll|clip|npm|ghproxy|misemirror
+#   setup.sh toggle keys|scroll|npm|ghproxy|misemirror
 #   setup.sh rules
 #   setup.sh update-hosts              # 手动/定时刷新 hosts
 #   setup.sh hosts-install-block       # 输出一次性安装块（配合 sudo 执行）
@@ -32,6 +32,7 @@
 #   setup.sh desktop-ocean <0|1>       # 桌面海洋开关
 #   setup.sh desktop-sharks <csv>      # 鲨鱼阵容（逗号分隔，最多 6 条）
 #   setup.sh desktop-ensure            # 幂等拉起桌面层（开机/手改配置后补一次）
+#   setup.sh cleanup-legacy            # 摘掉 1.6.x 遗留的剪贴板/全选块（只写 bindings.lua）
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -55,16 +56,15 @@ mac_ensure_hypr_env
 b() { if "$1"; then echo 1; else echo 0; fi; }
 
 status() {
-  # 前五个字段的历史契约保持不变（面板与既有脚本依赖此顺序）。
-  # 末尾追加 ghhosts/ghtimer：hosts 改写与每日定时的独立状态。
-  # desktop/sharks 再加在最后：面板按名取值，位置不影响既有消费者。
-  printf 'keys=%s scroll=%s clip=%s npm=%s ghproxy=%s ufw=%s rules=%s ghhosts=%s ghtimer=%s desktop=%s sharks=%s misemirror=%s\n' \
-    "$(b mac_keys_on)" "$(b mac_scroll_on)" "$(b mac_clip_on)" \
+  # 面板按名取值，故字段位置不影响消费者；但既有脚本（tests/）断言过前缀
+  # 顺序，改动这里要同步 tests 的契约行。
+  printf 'keys=%s scroll=%s npm=%s ghproxy=%s ufw=%s rules=%s ghhosts=%s ghtimer=%s desktop=%s sharks=%s misemirror=%s npmregion=%s\n' \
+    "$(b mac_keys_on)" "$(b mac_scroll_on)" \
     "$(b dev_npm_on)" "$(b dev_ghproxy_on)" \
     "$(b fw_enabled)" "$(fw_list_merged | wc -l)" \
     "$(b hst_on)" "$(b hst_sys_timer_on)" \
     "$(b desktop_ocean_on)" "$(desktop_sharks)" \
-    "$(b dev_mise_on)"
+    "$(b dev_mise_on)" "$(b dev_npm_region_env_on)"
 }
 
 # 规则列表：面板消费，每行一条（TAB 分隔）。
@@ -77,8 +77,9 @@ do_toggle() { # $1=target
       local k s
       if mac_keys_on; then k=0; else k=1; fi
       s=$(b mac_scroll_on)
+      # 先摘掉 1.6.x 的剪贴板/全选块（上游已接管），再重建自己的块。
+      mac_drop_legacy_bindings
       mac_write_input_block "$k" "$s"
-      mac_write_selectall_binding "$k"
       mac_write_textedit_bindings "$k"
       mac_write_media_bindings "$k"
       mac_write_screenshot_binding "$k"
@@ -88,11 +89,6 @@ do_toggle() { # $1=target
       k=$(b mac_keys_on)
       if mac_scroll_on; then s=0; else s=1; fi
       mac_write_input_block "$k" "$s"
-      ;;
-    clip)
-      local c
-      if mac_clip_on; then c=0; else c=1; fi
-      mac_write_clip_binding "$c"
       ;;
     npm)
       local n
@@ -120,7 +116,7 @@ usage() {
   cat >&2 <<'USAGE'
 usage:
   setup.sh status
-  setup.sh toggle keys|scroll|clip|npm|ghproxy|misemirror
+  setup.sh toggle keys|scroll|npm|ghproxy|misemirror
   setup.sh rules
   setup.sh update-hosts
   setup.sh hosts-install-block
@@ -136,6 +132,7 @@ usage:
   setup.sh desktop-ocean <0|1>
   setup.sh desktop-sharks <classic,hammerhead,zebra,tiger,greathammer,mako,thresher,nurse>
   setup.sh desktop-ensure
+  setup.sh cleanup-legacy
 USAGE
 }
 
@@ -204,6 +201,16 @@ main() {
       ;;
     desktop-ensure)
       desktop_ensure_running
+      ;;
+    cleanup-legacy)
+      # 摘掉 1.6.x 及更早版本写下的剪贴板/全选块。它们对应的功能 Omarchy
+      # 4.5.0 起已原生提供，留着就是同键两条绑定。
+      #
+      # **不能挂在 status 里**：status 是只读查询，面板每次打开、每次 toggle
+      # 后都会调它；在那里改用户的 bindings.lua 等于「看一眼就动人家的配置」，
+      # 测试跑一次也会把真机文件改掉（真发生过）。改文件只能由明确的写操作
+      # 或用户主动点开面板触发。
+      mac_drop_legacy_bindings
       ;;
     desktop-ocean)
       [ -n "${2:-}" ] || { usage; exit 2; }
