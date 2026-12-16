@@ -382,9 +382,13 @@ mac_write_textedit_bindings 1 >/dev/null 2>&1
 eq "重建后 → 就绪" "$(kstat)" "1"
 eq "重建后 SUPER+Q 已消失" "$(count 'SUPER + Q')" "0"
 
-printf '\n=== 9e. 遗留块清理：剪贴板与全选块必须被摘掉 ===\n'
-# 1.6.x 及更早版本写过这两个块。功能已交还上游，块留着就是同键两条绑定，
+printf '\n=== 9e. 遗留块清理：只清全选块，剪贴板块必须留着 ===\n'
+# 1.6.x 及更早版本写过的全选块：SUPER+A 上游已有，留着就是同键两条绑定，
 # 且删了开关之后用户没有任何入口能关掉它 —— 只能由代码主动清。
+#
+# 剪贴板块**相反**：Super+Alt+C 是本插件自己的键位，上游的 Super+Ctrl+V 是
+# 另一个组合，两者绑同一面板并不冲突。曾把它一并清掉，等于把用户自定的键位
+# 拿走——这条断言就是防那个回归。
 write 'o.bind("SUPER + RETURN", "Terminal", "foot")' \
       '-- horizon.setup:clipboard-key' \
       'o.bind("SUPER + ALT + C", "Clipboard manager", "omarchy-shell shell toggle omarchy.clipboard")' \
@@ -393,10 +397,11 @@ write 'o.bind("SUPER + RETURN", "Terminal", "foot")' \
       'o.bind("SUPER + A", "Universal select all", function() end)' \
       '-- horizon.setup:selectall-key-end'
 mac_drop_legacy_bindings >/dev/null 2>&1
-eq "剪贴板块已清除" "$(count 'horizon.setup:clipboard-key')" "0"
+eq "剪贴板块保留（用户自定键位）" "$(count 'horizon.setup:clipboard-key')" "2"
+eq "SUPER+ALT+C 保留" "$(count 'SUPER + ALT + C')" "1"
 eq "全选块已清除" "$(count 'horizon.setup:selectall-key')" "0"
-eq "SUPER+ALT+C 已消失" "$(count 'SUPER + ALT + C')" "0"
-eq "SUPER+A 已消失" "$(count 'SUPER + A')" "0"
+# 精确到 bind 前缀：裸 'SUPER + A' 会把剪贴板块的 'SUPER + ALT + C' 也算进去
+eq "SUPER+A 已消失" "$(count 'o.bind("SUPER + A"')" "0"
 eq "既有绑定未被波及" "$(count 'SUPER + RETURN')" "1"
 
 # 幂等：没有残留时必须不写文件（mtime 不变），否则面板每次打开都白改一次
@@ -425,6 +430,45 @@ eq "status 未摘掉遗留块" "$(count 'horizon.setup:selectall-key')" "2"
 # 而显式入口必须真的清掉
 MAC_BIND="$MAC_BIND" bash "$ROOT/setup.sh" cleanup-legacy >/dev/null 2>&1
 eq "cleanup-legacy 摘掉遗留块" "$(count 'horizon.setup:selectall-key')" "0"
+
+printf '\n=== 9g. 剪贴板快捷键：Super+Alt+C → omarchy.clipboard ===\n'
+# 这是用户自定的键位，独立开关（不属于 keys）。上游另有 Super+Ctrl+V 绑同一
+# 面板——不同键位不冲突，所以这里断言的是「本插件确实写了自己的那条」。
+write 'o.bind("SUPER + RETURN", "Terminal", "foot")'
+mac_write_clip_binding 1 >/dev/null 2>&1
+eq "块标记成对出现" \
+  "$(count '^-- horizon.setup:clipboard-key$')/$(count '^-- horizon.setup:clipboard-key-end$')" "1/1"
+eq "绑到 SUPER+ALT+C" "$(count 'o.bind("SUPER + ALT + C", "Clipboard manager"')" "1"
+# 用官方 { panel = ... } 形式：helpers.lua:115-116 会翻成 shell toggle，
+# 同时让快捷键菜单显示可读描述。裸命令字符串在菜单里只是一条 exec。
+eq "用官方 panel 形式而非裸命令" \
+  "$(grep -c '{ panel = "omarchy.clipboard" }' "$MAC_BIND")" "1"
+eq "没有残留的裸命令写法" \
+  "$(grep -c 'shell toggle omarchy.clipboard' "$MAC_BIND")" "0"
+
+# 幂等：重复开启不累积
+for _ in 1 2 3; do mac_write_clip_binding 1 >/dev/null 2>&1; done
+eq "重复开启后块仍唯一" "$(count '^-- horizon.setup:clipboard-key$')" "1"
+eq "SUPER+ALT+C 仍只一条" "$(count 'SUPER + ALT + C')" "1"
+
+# 检测
+mac_clip_on && ok "开启后 mac_clip_on 为真" || bad "开启后 mac_clip_on 仍为假"
+
+# 关闭：块消失，且不动既有绑定
+mac_write_clip_binding 0 >/dev/null 2>&1
+eq "关闭后无块残留" "$(count 'horizon.setup:clipboard-key')" "0"
+eq "关闭后 SUPER+ALT+C 消失" "$(count 'SUPER + ALT + C')" "0"
+eq "关闭不动既有绑定" "$(count 'SUPER + RETURN')" "1"
+mac_clip_on && bad "关闭后 mac_clip_on 仍为真" || ok "关闭后 mac_clip_on 为假"
+
+# 升级：旧版裸命令写法必须被替换成 panel 形式（而不是「块在就跳过」）
+write '-- horizon.setup:clipboard-key' \
+      'o.bind("SUPER + ALT + C", "Clipboard manager", "omarchy-shell shell toggle omarchy.clipboard")' \
+      '-- horizon.setup:clipboard-key-end'
+mac_write_clip_binding 1 >/dev/null 2>&1
+eq "旧裸命令写法已升级为 panel 形式" \
+  "$(grep -c '{ panel = "omarchy.clipboard" }' "$MAC_BIND")" "1"
+eq "升级后仍只一条绑定" "$(count 'SUPER + ALT + C')" "1"
 
 printf '\n=== 10. 截图块：Super+Shift+X → omasnap，带回落与解绑 ===\n'
 write 'o.bind("SUPER + RETURN", "Terminal", "foot")'

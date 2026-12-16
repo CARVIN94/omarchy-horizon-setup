@@ -27,11 +27,13 @@ mac_ensure_hypr_env() {
 # 注意两标记行是彼此的前缀，所有 sed 范围都必须行首/行尾锚定。
 MSTART='-- horizon.setup:macos-keys'
 MEND='-- horizon.setup:macos-keys-end'
-# 1.6.x 及更早版本写过的两个块。它们对应的功能已由 Omarchy 4.5.0 起自带
-# （见 mac_drop_legacy_bindings），块本身必须被摘掉，否则老用户身上会留下
-# 与上游重复的绑定——SUPER+A / SUPER+ALT+C 各两条，谁生效取决于注册顺序。
+# 剪贴板快捷键块。**这是本插件自己的键位，不是上游的**：Super+Alt+C 呼出
+# omarchy.clipboard 面板。上游的 Super+Ctrl+V（clipboard.lua:51）是另一个
+# 键位，两者绑同一动作完全合法——不同键位不冲突，不要因为「功能重复」就删。
 CSTART='-- horizon.setup:clipboard-key'
 CEND='-- horizon.setup:clipboard-key-end'
+# 全选块。1.6.x 及更早写过，必须摘掉：SUPER+A 上游原生就有
+# （clipboard.lua:45），留着就是同键两条。
 ASTART='-- horizon.setup:selectall-key'
 AEND='-- horizon.setup:selectall-key-end'
 TSTART='-- horizon.setup:textedit-key'
@@ -63,6 +65,7 @@ mac_textedit_on() {
   grep -q "^${TSTART}\$" "$MAC_BIND" && grep -qxF -- "${TREV}" "$MAC_BIND"
 }
 mac_media_on()     { grep -q "^${VSTART}\$" "$MAC_BIND"; }
+mac_clip_on()      { grep -q "^${CSTART}\$" "$MAC_BIND"; }
 # 截图块同样要求版本号匹配，理由与 textedit 一致：块在而内容旧时不能判就绪。
 mac_screenshot_on() {
   grep -q "^${SSTART}\$" "$MAC_BIND" && grep -qxF -- "${SREV}" "$MAC_BIND"
@@ -125,22 +128,45 @@ mac_write_input_block() { # $1=keys  $2=scroll
 
 mac_reload() { hyprctl reload >/dev/null; sleep 0.3; }
 
-# 摘掉 1.6.x 及更早版本写下的两个块：剪贴板快捷键与全选桥接。
+# 剪贴板快捷键：Super+Alt+C → omarchy.clipboard 面板。
 #
-# 这两项在 Omarchy 4.5.0 起由上游原生提供：
-#   default/hypr/bindings/clipboard.lua:45  SUPER+A → Select all
-#   default/hypr/bindings/clipboard.lua:51  SUPER+CTRL+V → omarchy.clipboard 面板
-# 插件当年补它们时上游还是 4.4.x（v4.4.0 没有 clipboard.lua）。留着就变成
-# 同键两条绑定，实测 hyprctl binds 里 ('64','A') 有两条、谁生效取决于注册
-# 顺序。故本插件不再写这两块，且**必须主动清掉老用户手上的残留**——没有
-# 开关能关掉一个已经删掉的功能，只删代码等于把重复绑定永久留给老用户。
+# 用官方的 `{ panel = ... }` 形式（helpers.lua:115-116 会翻成
+# `omarchy-shell shell toggle omarchy.clipboard`，同时把描述写进快捷键菜单），
+# 而不是裸命令字符串——后者在菜单里只会显示成一条不可读的 exec。
+#
+# 与上游的 Super+Ctrl+V 并存：两个不同键位绑同一个面板，不是冲突。
+mac_write_clip_binding() {
+  sed -i.bak "/^${CSTART}\$/,/^${CEND}\$/d" "$MAC_BIND" 2>/dev/null && rm -f "$MAC_BIND.bak"
+  if [[ "$1" == 1 ]]; then
+    {
+      cat <<'LUAEOF'
+
+-- horizon.setup:clipboard-key
+-- Super+Alt+C → 剪贴板历史面板。上游另有 Super+Ctrl+V 绑同一面板，
+-- 两者不冲突（不同键位），本键位是用户自定。
+o.bind("SUPER + ALT + C", "Clipboard manager", { panel = "omarchy.clipboard" })
+-- horizon.setup:clipboard-key-end
+LUAEOF
+    } >> "$MAC_BIND"
+  fi
+  mac_reload
+}
+
+# 摘掉 1.6.x 及更早版本写下的全选桥接。
+#
+# SUPER+A 在 Omarchy 4.5.0 起由上游原生提供（clipboard.lua:45 Select all）。
+# 插件当年补它时上游还是 4.4.x（v4.4.0 没有 clipboard.lua）。留着就变成同键
+# 两条绑定，实测 hyprctl binds 里 ('64','A') 有两条、谁生效取决于注册顺序。
+# 故本插件不再写它，且必须主动清掉老用户手上的残留——没有开关能关掉一个已经
+# 删掉的功能，只删代码等于把重复绑定永久留给老用户。
+#
+# 注意这里**只**清 selectall：剪贴板块是本插件自己的键位，要留着。
 #
 # 幂等：没有残留就不写文件、不 reload（面板每次打开都会调一次）。
 mac_drop_legacy_bindings() {
   [[ -f "$MAC_BIND" ]] || return 0
-  grep -qE "^(${CSTART}|${ASTART})\$" "$MAC_BIND" || return 0
-  sed -i.bak "/^${CSTART}\$/,/^${CEND}\$/d;/^${ASTART}\$/,/^${AEND}\$/d" "$MAC_BIND" \
-    && rm -f "$MAC_BIND.bak"
+  grep -q "^${ASTART}\$" "$MAC_BIND" || return 0
+  sed -i.bak "/^${ASTART}\$/,/^${AEND}\$/d" "$MAC_BIND" && rm -f "$MAC_BIND.bak"
   mac_reload
 }
 

@@ -20,7 +20,7 @@ Item {
   id: root
 
   property bool opened: false
-  property var switches: ({ keys: false, scroll: false,
+  property var switches: ({ keys: false, scroll: false, clip: false,
                          npm: false, ghproxy: false,
                          misemirror: false,
                          npmregion: false,
@@ -43,6 +43,8 @@ Item {
       description: "Command 键按 Ctrl 语义发键；关标签(Cmd+W)/刷新(Cmd+R)/恢复标签(Cmd+Shift+T)/删到行尾(Cmd+Delete)/纯文本粘贴(Cmd+Shift+V)/注释(Cmd+/)、行首尾、保存等；截图 Cmd+Shift+X；音量 Super+F10/F11/F12", checked: switches.keys },
     { key: "scroll", label: "自然滚动",
       description: "滚轮方向改为「内容跟手」；鼠标与触控板都改", checked: switches.scroll },
+    { key: "clip", label: "剪贴板快捷键",
+      description: "Super+Alt+C 呼出剪贴板历史（上游另有 Super+Ctrl+V 绑同一面板，两者并存）", checked: switches.clip }
   ]
 
   // npm 开关在中国版机器上无效（registry 由 /etc/environment.d 接管，环境变量
@@ -61,10 +63,11 @@ Item {
   ]
 
   readonly property int enabledCount: (switches.keys ? 1 : 0) + (switches.scroll ? 1 : 0)
+      + (switches.clip ? 1 : 0)
       + (switches.npm ? 1 : 0) + (switches.ghproxy ? 1 : 0)
       + (switches.misemirror ? 1 : 0)
       + (switches.ufw ? 1 : 0)
-  readonly property int totalCount: 6
+  readonly property int totalCount: 7
 
   readonly property string setupSh: Qt.resolvedUrl("setup.sh").toString().replace("file://", "")
 
@@ -104,7 +107,7 @@ Item {
 
   function applyStatus(text) {
     // status 行形如：
-    // keys=1 scroll=0 npm=1 ghproxy=1 ufw=1 rules=10 ghhosts=0 ghtimer=1 misemirror=1 npmregion=0
+    // keys=1 scroll=0 clip=1 npm=1 ghproxy=1 ufw=1 rules=10 ghhosts=0 ghtimer=1 misemirror=1 npmregion=0
     // 按名取值，故 setup.sh 追加字段不影响这里；未知键只是被多存一份。
     var out = String(text).trim()
     var next = {}
@@ -324,7 +327,7 @@ Item {
               id: macList
               width: parent.width
               visible: root.activeTab === "mac"
-              title: "键位与滚动"
+              title: "键位、滚动与剪贴板"
               items: root.macItems
               busy: root.busy
               foreground: root.foreground

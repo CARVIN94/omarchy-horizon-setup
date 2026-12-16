@@ -15,7 +15,7 @@
 #
 # 用法:
 #   setup.sh status
-#   setup.sh toggle keys|scroll|npm|ghproxy|misemirror
+#   setup.sh toggle keys|scroll|clip|npm|ghproxy|misemirror
 #   setup.sh rules
 #   setup.sh update-hosts              # 手动/定时刷新 hosts
 #   setup.sh hosts-install-block       # 输出一次性安装块（配合 sudo 执行）
@@ -27,7 +27,7 @@
 #   setup.sh omasnap-zh-revert         # 装回上游原版
 #   setup.sh fw-add <port> <proto> <src> <comment> [action]
 #   setup.sh fw-del <port> <proto> <src> <comment> [action]
-#   setup.sh cleanup-legacy            # 摘掉 1.6.x 遗留的剪贴板/全选块（只写 bindings.lua）
+#   setup.sh cleanup-legacy            # 摘掉 1.6.x 遗留的全选块（只写 bindings.lua）
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -51,8 +51,8 @@ b() { if "$1"; then echo 1; else echo 0; fi; }
 status() {
   # 面板按名取值，故字段位置不影响消费者；但既有脚本（tests/）断言过前缀
   # 顺序，改动这里要同步 tests 的契约行。
-  printf 'keys=%s scroll=%s npm=%s ghproxy=%s ufw=%s rules=%s ghhosts=%s ghtimer=%s misemirror=%s npmregion=%s\n' \
-    "$(b mac_keys_on)" "$(b mac_scroll_on)" \
+  printf 'keys=%s scroll=%s clip=%s npm=%s ghproxy=%s ufw=%s rules=%s ghhosts=%s ghtimer=%s misemirror=%s npmregion=%s\n' \
+    "$(b mac_keys_on)" "$(b mac_scroll_on)" "$(b mac_clip_on)" \
     "$(b dev_npm_on)" "$(b dev_ghproxy_on)" \
     "$(b fw_enabled)" "$(fw_list_merged | wc -l)" \
     "$(b hst_on)" "$(b hst_sys_timer_on)" \
@@ -69,7 +69,7 @@ do_toggle() { # $1=target
       local k s
       if mac_keys_on; then k=0; else k=1; fi
       s=$(b mac_scroll_on)
-      # 先摘掉 1.6.x 的剪贴板/全选块（上游已接管），再重建自己的块。
+      # 先摘掉 1.6.x 的全选块（上游已接管），再重建自己的块。
       mac_drop_legacy_bindings
       mac_write_input_block "$k" "$s"
       mac_write_textedit_bindings "$k"
@@ -81,6 +81,11 @@ do_toggle() { # $1=target
       k=$(b mac_keys_on)
       if mac_scroll_on; then s=0; else s=1; fi
       mac_write_input_block "$k" "$s"
+      ;;
+    clip)
+      local c
+      if mac_clip_on; then c=0; else c=1; fi
+      mac_write_clip_binding "$c"
       ;;
     npm)
       local n
@@ -108,7 +113,7 @@ usage() {
   cat >&2 <<'USAGE'
 usage:
   setup.sh status
-  setup.sh toggle keys|scroll|npm|ghproxy|misemirror
+  setup.sh toggle keys|scroll|clip|npm|ghproxy|misemirror
   setup.sh rules
   setup.sh update-hosts
   setup.sh hosts-install-block
@@ -184,8 +189,8 @@ main() {
       omasnapzh_row
       ;;
     cleanup-legacy)
-      # 摘掉 1.6.x 及更早版本写下的剪贴板/全选块。它们对应的功能 Omarchy
-      # 4.5.0 起已原生提供，留着就是同键两条绑定。
+      # 摘掉 1.6.x 及更早版本写下的全选块。SUPER+A 在 Omarchy 4.5.0 起
+      # 已原生提供，留着就是同键两条绑定。剪贴板块是本插件自己的键位，不清。
       #
       # **不能挂在 status 里**：status 是只读查询，面板每次打开、每次 toggle
       # 后都会调它；在那里改用户的 bindings.lua 等于「看一眼就动人家的配置」，
